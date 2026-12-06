@@ -8,6 +8,7 @@ import { arrayBufferToBase64, encryptFile } from "@/lib/crypto";
 import { generateMemorablePassphrase } from "@/lib/words";
 import { secureRandomString } from "@/lib/secure-random";
 import { validatePasswordStrength } from "@/lib/password-policy";
+import { DEFAULT_WEBRTC_ICE_SERVERS, fetchWebRtcIceConfiguration } from "@/lib/webrtc-ice-client";
 import { withCsrfHeaders } from "@/lib/csrf-client";
 import SiteFooter from "@/components/SiteFooter";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
@@ -159,13 +160,11 @@ export default function Home() {
     setWebrtcStatus("Initializing connection...");
     
     // 2. Setup WebRTC PeerConnection
-    const pc = new RTCPeerConnection({
-      iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
-    });
+    const pc = new RTCPeerConnection({ iceServers: DEFAULT_WEBRTC_ICE_SERVERS });
     peerConnectionRef.current = pc;
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "failed") {
-        setWebrtcStatus("Could not connect. This network may require a relay server.");
+        setWebrtcStatus("Connection failed. Configure a TURN relay for restrictive networks.");
         setIsWebrtcConnecting(false);
       }
     };
@@ -204,6 +203,17 @@ export default function Home() {
 
     // 5. Create Offer and set local description
     try {
+      try {
+        const iceConfiguration = await fetchWebRtcIceConfiguration(channelId);
+        pc.setConfiguration({ iceServers: iceConfiguration.iceServers });
+        if (!iceConfiguration.relayConfigured) {
+          setWebrtcStatus("No TURN relay is configured; trying a direct connection.");
+        }
+      } catch (iceError) {
+        console.error("Unable to load TURN relay settings:", iceError);
+        setWebrtcStatus("Relay settings unavailable; trying a direct connection.");
+      }
+
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       

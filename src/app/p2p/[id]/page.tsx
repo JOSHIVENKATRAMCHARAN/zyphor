@@ -5,6 +5,7 @@ import { Shield, Zap, Download, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { withCsrfHeaders } from "@/lib/csrf-client";
+import { DEFAULT_WEBRTC_ICE_SERVERS, fetchWebRtcIceConfiguration } from "@/lib/webrtc-ice-client";
 
 export default function P2PReceiver() {
   const params = useParams();
@@ -31,15 +32,18 @@ export default function P2PReceiver() {
     transferCompleteRef.current = false;
     transferFailedRef.current = false;
 
-    let pc = new RTCPeerConnection({
-      iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
-    });
+    let pc = new RTCPeerConnection({ iceServers: DEFAULT_WEBRTC_ICE_SERVERS });
     peerConnectionRef.current = pc;
+    const iceConfigurationPromise = fetchWebRtcIceConfiguration(channelId).catch((iceError) => {
+      console.error("Unable to load TURN relay settings:", iceError);
+      return { iceServers: DEFAULT_WEBRTC_ICE_SERVERS, relayConfigured: false };
+    });
+    let iceConfigurationApplied = false;
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "failed") {
         transferFailedRef.current = true;
         setStatus("Connection failed");
-        setError("The browsers could not establish a direct connection. Try another network.");
+        setError("The browsers could not connect. Configure a TURN relay for restrictive networks.");
       }
     };
 
@@ -133,6 +137,13 @@ export default function P2PReceiver() {
     // Start polling for Host's Offer
     const connectToHost = async () => {
       try {
+        if (!iceConfigurationApplied) {
+          const iceConfiguration = await iceConfigurationPromise;
+          pc.setConfiguration({ iceServers: iceConfiguration.iceServers });
+          iceConfigurationApplied = true;
+          if (!iceConfiguration.relayConfigured) setStatus("No TURN relay is configured; trying a direct connection...");
+        }
+
         const res = await fetch(`/api/webrtc/signal?channelId=${channelId}`);
         if (res.ok) {
           const { signals } = await res.json();

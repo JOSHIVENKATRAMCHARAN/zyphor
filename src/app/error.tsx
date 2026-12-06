@@ -12,7 +12,7 @@ export default function ErrorPage({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error("App error boundary:", error);
+    console.error("App error boundary:", { message: error?.message, digest: error?.digest });
   }, [error]);
 
   return (
@@ -31,6 +31,11 @@ export default function ErrorPage({
             {error?.message || "Unknown error"}
           </code>
         </div>
+        {error?.digest && (
+          <p style={{ color: "var(--text-secondary)", marginTop: 0, fontSize: "0.8rem" }}>
+            Diagnostic ID: <code>{error.digest}</code>
+          </p>
+        )}
         <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
           <button onClick={() => reset()} className="btn btn-primary">
             Try Again

@@ -17,7 +17,7 @@ The application includes database-backed CRUD/signaling routes for several other
 | Authentication | Registration and credential login call Supabase Auth; NextAuth creates JWT sessions and Google/GitHub OAuth identities. | Partial. No password reset or email verification UI; no live provider integration test. The former broad redirect allowlist was removed. |
 | Zyphor Files | Browser encryption, signed private Blob uploads, metadata rows, authorized streaming downloads, reservations, share settings, cleanup, and usage endpoint. | Main product path implemented in code. Unit tests cover crypto and pure policy only; live Blob/DB migration and browser flow are unverified. Legacy PostgreSQL reads remain transitional. |
 | Vercel Blob | Provider abstraction, private reads, scoped upload tokens, error retry handling, metadata sync, cleanup pagination, and resumable legacy copy script. | Implemented but not live-tested. Requires a private store, OIDC or token, and callback verification configuration. |
-| WebRTC transfer | P2P UI and database signaling routes exist. | Partial. No two-browser test was run; real NAT traversal and TURN behavior are unverified. |
+| WebRTC transfer | P2P UI, database signaling, and server-issued Coturn REST-auth credentials are implemented. | Partial. Requires `TURN_URLS` and `TURN_SHARED_SECRET` for relay fallback; no two-browser test was run. |
 | Direct/group chat | Direct-message UI encrypts message content for both registered participant keys; private identity keys are saved as non-extractable CryptoKeys in IndexedDB. | Direct messaging is implemented in code but not browser-tested. Public-key fingerprint verification, key transparency, multi-device recovery, real-time delivery, and full group-chat behavior are not implemented or verified. |
 | Calls | Call and signaling APIs plus a call UI exist; camera/microphone permissions now allow same-origin use. | Partial. No live media call, reconnect, or TURN test. |
 | Notes | Note API stores encrypted title/content plus IVs; the editor and creation flow use a non-extractable AES key in browser IndexedDB. | Basic create/read/edit code is present but not DB-tested. There is no key export, recovery, or sharing flow; losing browser storage makes notes unreadable. |
@@ -38,7 +38,7 @@ The application includes database-backed CRUD/signaling routes for several other
 
 Follow [README.md](./README.md) for setup, environment variables, migration/baselining, Vercel, and Docker instructions. Prisma migrations are the schema deployment mechanism. The baseline migration was generated from the committed pre-storage Prisma schema; existing production databases must be backed up and compared to that baseline before marking it applied. No production migration was applied during this audit.
 
-The cleanup Cron is configured hourly and requires `CRON_SECRET`. Vercel Cron Jobs currently run in UTC and are available on all plans. The `/api/health` endpoint checks database reachability and Blob configuration only; it does not probe Blob reads or writes.
+The cleanup Cron is configured daily at 00:00 UTC and requires `CRON_SECRET`, matching the Vercel Hobby plan's once-daily limit. The `/api/health` endpoint checks database reachability and Blob configuration only; it does not probe Blob reads or writes.
 
 ## Security notes
 

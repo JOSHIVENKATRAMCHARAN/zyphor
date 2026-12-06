@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 
 export default function GlobalError({
   error,
@@ -9,6 +10,10 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useEffect(() => {
+    console.error("Global error boundary:", { message: error?.message, digest: error?.digest });
+  }, [error]);
+
   return (
     <html lang="en">
       <body style={{ margin: 0, background: "#0a0a0f", color: "#f0f0f5", fontFamily: "Inter, system-ui, -apple-system, Segoe UI, sans-serif" }}>
@@ -21,6 +26,7 @@ export default function GlobalError({
             <div style={{ background: "rgba(0,0,0,0.25)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", padding: "1rem", marginBottom: "1rem" }}>
               <code style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{error?.message || "Unknown error"}</code>
             </div>
+            {error?.digest && <p style={{ color: "#9aa0a6", fontSize: "0.8rem" }}>Diagnostic ID: <code>{error.digest}</code></p>}
             <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
               <button onClick={() => reset()} style={{ border: "none", borderRadius: "8px", background: "#3b82f6", color: "white", padding: "0.65rem 1rem", cursor: "pointer" }}>
                 Try Again

@@ -66,8 +66,9 @@ Do not mark the baseline as applied if the existing schema differs. The reposito
 - Set the project’s Node.js version to 24.x (also declared in `package.json`).
 - Configure `DATABASE_URL` with the database provider’s pooled URL when available. `PG_POOL_MAX` defaults to 3 per function instance; account for total Vercel function concurrency in the database connection budget.
 - Connect a **private** Blob store. Vercel OIDC is preferred; a static `BLOB_READ_WRITE_TOKEN` is supported for local/non-Vercel environments. Set `BLOB_WEBHOOK_PUBLIC_KEY` for verification of signed upload completion callbacks.
+- For P2P transfers across restrictive networks, configure a Coturn REST-auth server with `use-auth-secret`, set `TURN_SHARED_SECRET` to its `static-auth-secret`, and list its `turn:`/`turns:` endpoints in server-only `TURN_URLS`. Without a relay, transfers can only use direct STUN connectivity.
 - Configure `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `TURNSTILE_ENFORCE=true`, and allowed Turnstile hostnames. OAuth client values are needed only for the providers enabled in the UI.
-- Set a high-entropy `CRON_SECRET`; the hourly `/api/cron/cleanup` route requires `Authorization: Bearer $CRON_SECRET`. Vercel Cron Jobs are currently available on all plans, and schedules run in UTC.
+- Set a high-entropy `CRON_SECRET`; the daily `/api/cron/cleanup` route requires `Authorization: Bearer $CRON_SECRET`. The Hobby plan allows once-daily cron jobs, and Vercel schedules use UTC.
 - Run `npx prisma migrate deploy` after verifying the database baseline and before serving traffic.
 - Check `/api/health` after deployment. It verifies database reachability and reports whether Blob credentials and signed-upload callback verification are configured; it does not probe a real Blob read/write.
 
