@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Calendar as CalendarIcon, Shield } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 
 export default function CalendarPage() {
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -36,9 +36,7 @@ export default function CalendarPage() {
           <Link href="/dashboard" style={{ textDecoration: "none", color: "inherit", display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <h1 style={{ fontSize: "1.25rem", fontWeight: "700", margin: 0 }}>Zyphor Calendar</h1>
           </Link>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "#e74c3c", background: "rgba(231,76,60,0.1)", padding: "0.25rem 0.5rem", borderRadius: "10px" }}>
-            <Shield size={14} /> <span style={{ fontSize: "0.75rem", fontWeight: "600" }}>End-to-End Encrypted</span>
-          </div>
+          <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>Calendar preview</span>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
@@ -58,29 +56,10 @@ export default function CalendarPage() {
         </Link>
       </header>
 
-      <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-        {/* Sidebar */}
-        <div style={{ width: "260px", borderRight: "1px solid var(--glass-border)", background: "rgba(0,0,0,0.2)", display: "flex", flexDirection: "column", padding: "2rem 1rem" }}>
-          <button className="btn btn-primary" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem", marginBottom: "2rem", background: "#e74c3c", width: "100%" }}>
-            <Plus size={16} /> Create Event
-          </button>
-
-          <h3 style={{ fontSize: "0.85rem", textTransform: "uppercase", color: "var(--text-muted)", letterSpacing: "1px", marginBottom: "1rem", paddingLeft: "0.5rem" }}>My Calendars</h3>
-          
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", padding: "0.5rem", cursor: "pointer" }}>
-              <div style={{ width: "12px", height: "12px", borderRadius: "50%", background: "#e74c3c" }} />
-              <span style={{ fontSize: "0.95rem" }}>Personal</span>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", padding: "0.5rem", cursor: "pointer" }}>
-              <div style={{ width: "12px", height: "12px", borderRadius: "50%", background: "#3498db" }} />
-              <span style={{ fontSize: "0.95rem" }}>Work</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Calendar Grid */}
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: "1.5rem" }}>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: "1.5rem", overflow: "auto" }}>
+          <p style={{ maxWidth: "900px", color: "var(--text-secondary)", lineHeight: 1.6, margin: "0 auto 1rem", width: "100%" }}>
+            Calendar records can be stored by the API, but this screen does not load events or decrypt their titles. Event creation and calendar management are not connected.
+          </p>
           {/* Days of Week Header */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "1rem", marginBottom: "1rem" }}>
             {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(day => (
@@ -107,17 +86,10 @@ export default function CalendarPage() {
                     </span>
                   </div>
                   
-                  {/* Placeholder for an event */}
-                  {day === 15 && (
-                    <div style={{ background: "rgba(231,76,60,0.2)", borderLeft: "3px solid #e74c3c", padding: "0.25rem 0.5rem", borderRadius: "4px", fontSize: "0.75rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      Encrypted Event...
-                    </div>
-                  )}
                 </div>
               );
             })}
           </div>
-        </div>
       </div>
     </main>
   );

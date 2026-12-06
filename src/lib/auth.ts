@@ -285,12 +285,6 @@ export const authOptions: AuthOptions = {
         if (parsedUrl.origin === parsedBase.origin) {
           return url;
         }
-        if (
-          parsedUrl.hostname.endsWith(".vercel.app") ||
-          parsedUrl.hostname.includes("zyphor")
-        ) {
-          return url;
-        }
       } catch {
         // Fall back to baseUrl
       }

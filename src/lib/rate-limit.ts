@@ -9,6 +9,7 @@ function memoryRateLimitKey(identifier: string, action: string): string {
 function checkMemoryRateLimit(key: string, limit: number, windowMinutes: number): boolean {
   const now = Date.now();
   const windowMs = windowMinutes * 60_000;
+  if (memoryRateLimits.size > 10_000 && !memoryRateLimits.has(key)) memoryRateLimits.clear();
   const attempts = memoryRateLimits.get(key) || [];
   const activeAttempts = attempts.filter((ts) => now - ts < windowMs);
 
@@ -40,33 +41,25 @@ export async function checkRateLimit(identifier: string, action: string, limit: 
   const key = memoryRateLimitKey(safeIdentifier, safeAction);
 
   try {
-    const now = new Date();
-    
-    // Count current active attempts
-    const activeAttempts = await prisma.rateLimit.count({
-      where: {
-        identifier: safeIdentifier,
-        action: safeAction,
-        expires_at: { gt: now }
-      }
-    });
-      
-    // Reject if limit exceeded
-    if (activeAttempts >= limit) {
-      return false; 
-    }
+    return await prisma.$transaction(async (tx) => {
+      const lockKey = `${safeAction}:${safeIdentifier}`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
 
-    // Record new attempt
-    const expiresAt = new Date(now.getTime() + windowMinutes * 60000);
-    await prisma.rateLimit.create({
-      data: {
-        identifier: safeIdentifier,
-        action: safeAction,
-        expires_at: expiresAt,
-      }
-    });
-    
-    return true;
+      const now = new Date();
+      const activeAttempts = await tx.rateLimit.count({
+        where: { identifier: safeIdentifier, action: safeAction, expires_at: { gt: now } },
+      });
+      if (activeAttempts >= limit) return false;
+
+      await tx.rateLimit.create({
+        data: {
+          identifier: safeIdentifier,
+          action: safeAction,
+          expires_at: new Date(now.getTime() + windowMinutes * 60_000),
+        },
+      });
+      return true;
+    }, { maxWait: 5_000, timeout: 5_000 });
   } catch (error) {
     console.error('Rate Limit DB Error:', error);
     // Use in-memory fallback if DB is unavailable to avoid unrestricted abuse.

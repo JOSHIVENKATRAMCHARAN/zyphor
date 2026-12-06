@@ -7,37 +7,38 @@ datasource db {
 }
 
 model User {
-  id             String      @id @default(uuid())
-  email          String      @unique
-  password_hash  String?
-  name           String?
-  avatar         String?
+  id                  String   @id @default(uuid())
+  email               String   @unique
+  password_hash       String?
+  name                String?
+  avatar              String?
   dob                 String?
-  username            String?     @unique
-  bio                 String?     @db.Text
-  theme_preference    String?     @default("system")
-  language_preference String?     @default("en")
-  profile_visibility  String?     @default("public")
-  online_status       String?     @default("online")
-  show_last_seen      Boolean     @default(true)
-  read_receipts       Boolean     @default(true)
-  created_at          DateTime    @default(now())
+  username            String?  @unique
+  bio                 String?  @db.Text
+  theme_preference    String?  @default("system")
+  language_preference String?  @default("en")
+  profile_visibility  String?  @default("public")
+  online_status       String?  @default("online")
+  show_last_seen      Boolean  @default(true)
+  read_receipts       Boolean  @default(true)
+  created_at          DateTime @default(now())
 
-  links          Link[]
-  accounts       Account[] // For social login
-  saved_links    SavedLink[]
-  sessions       Session[] // Custom session table
-  download_logs  DownloadLog[]
-  keys           UserKey[]
-  sent_messages  Message[] @relation("SentMessages")
-  conversations_started Conversation[] @relation("ConversationsStarted")
-  conversations_joined  Conversation[] @relation("ConversationsJoined")
+  links                 Link[]
+  accounts              Account[] // For social login
+  saved_links           SavedLink[]
+  sessions              Session[] // Custom session table
+  download_logs         DownloadLog[]
+  download_reservations DownloadReservation[]
+  keys                  UserKey[]
+  sent_messages         Message[]             @relation("SentMessages")
+  conversations_started Conversation[]        @relation("ConversationsStarted")
+  conversations_joined  Conversation[]        @relation("ConversationsJoined")
   group_memberships     GroupMember[]
-  sent_group_messages   GroupMessage[] @relation("SentGroupMessages")
+  sent_group_messages   GroupMessage[]        @relation("SentGroupMessages")
   vault_folders         VaultFolder[]
   vault_files           VaultFile[]
   vault_tags            VaultTag[]
-  calls_initiated       Call[] @relation("Caller")
+  calls_initiated       Call[]                @relation("Caller")
   signals_sent          CallSignal[]
   notes                 Note[]
   note_shares           NoteShare[]
@@ -73,69 +74,101 @@ model Session {
   user_id    String
   expires_at DateTime
 
-  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@map("sessions")
 }
 
 model Link {
-  id                String      @id
-  user_id           String
-  expires_at        DateTime    
-  max_downloads     Int         @default(0)
-  current_downloads Int         @default(0)
-  allow_save        Int         @default(1)
-  auth_required     Int         @default(0)
-  created_at        DateTime    @default(now())
+  id                  String   @id
+  user_id             String
+  expires_at          DateTime
+  max_downloads       Int      @default(0)
+  current_downloads   Int      @default(0)
+  allow_save          Int      @default(1)
+  auth_required       Int      @default(0)
+  burn_after_download Boolean  @default(false)
+  lifecycle_status    String   @default("ACTIVE")
+  created_at          DateTime @default(now())
 
-  user              User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  files             File[]
-  saved_by          SavedLink[]
-  download_logs     DownloadLog[]
+  user                  User                  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  files                 File[]
+  saved_by              SavedLink[]
+  download_logs         DownloadLog[]
+  download_reservations DownloadReservation[]
 
   @@map("links")
 }
 
 model SavedLink {
-  id        String   @id @default(uuid())
-  user_id   String
-  link_id   String
-  saved_at  DateTime @default(now())
+  id       String   @id @default(uuid())
+  user_id  String
+  link_id  String
+  saved_at DateTime @default(now())
 
-  user      User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  link      Link     @relation(fields: [link_id], references: [id], onDelete: Cascade)
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  link Link @relation(fields: [link_id], references: [id], onDelete: Cascade)
 
   @@unique([user_id, link_id])
   @@map("saved_links")
 }
 
 model File {
-  id            String   @id @default(uuid())
-  link_id       String
-  original_name String
-  size          Int
-  storage_path  String   @default("")
-  data          Bytes?
-  salt          String   @db.Text
-  iv            String   @db.Text
+  id               String  @id @default(uuid())
+  link_id          String
+  original_name    String
+  size             Int
+  storage_path     String  @default("")
+  storage_url      String? @db.Text
+  storage_provider String  @default("postgres-legacy")
+  storage_status   String  @default("LEGACY")
+  data             Bytes?
+  salt             String  @db.Text
+  iv               String  @db.Text
 
-  link          Link     @relation(fields: [link_id], references: [id], onDelete: Cascade)
-  download_logs DownloadLog[]
+  link                  Link                  @relation(fields: [link_id], references: [id], onDelete: Cascade)
+  download_logs         DownloadLog[]
+  download_reservations DownloadReservation[]
 
   @@map("files")
+}
+
+model DownloadReservation {
+  id           String    @id @default(uuid())
+  link_id      String
+  file_id      String
+  user_id      String?
+  created_at   DateTime  @default(now())
+  expires_at   DateTime
+  completed_at DateTime?
+
+  link Link  @relation(fields: [link_id], references: [id], onDelete: Cascade)
+  file File  @relation(fields: [file_id], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [user_id], references: [id], onDelete: SetNull)
+
+  @@index([link_id, expires_at])
+  @@map("download_reservations")
+}
+
+model StorageCleanupState {
+  id         String   @id
+  cursor     String?  @db.Text
+  updated_at DateTime @updatedAt
+
+  @@map("storage_cleanup_state")
 }
 
 model DownloadLog {
   id            String   @id @default(uuid())
   link_id       String
   file_id       String
-  user_id       String
+  user_id       String?
   ip_address    String?
   downloaded_at DateTime @default(now())
 
-  link          Link     @relation(fields: [link_id], references: [id], onDelete: Cascade)
-  file          File     @relation(fields: [file_id], references: [id], onDelete: Cascade)
-  user          User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  link Link  @relation(fields: [link_id], references: [id], onDelete: Cascade)
+  file File  @relation(fields: [file_id], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [user_id], references: [id], onDelete: SetNull)
 
   @@index([link_id, downloaded_at])
   @@index([user_id, downloaded_at])
@@ -163,6 +196,7 @@ model RateLimit {
   created_at DateTime @default(now())
 
   @@index([identifier, action])
+  @@index([identifier, action, expires_at])
   @@map("rate_limits")
 }
 
@@ -172,7 +206,7 @@ model UserKey {
   public_key String   @db.Text
   created_at DateTime @default(now())
 
-  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@index([user_id])
   @@map("user_keys")
@@ -185,10 +219,10 @@ model Conversation {
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  user1      User      @relation("ConversationsStarted", fields: [user1_id], references: [id], onDelete: Cascade)
-  user2      User      @relation("ConversationsJoined", fields: [user2_id], references: [id], onDelete: Cascade)
-  messages   Message[]
-  calls      Call[]
+  user1    User      @relation("ConversationsStarted", fields: [user1_id], references: [id], onDelete: Cascade)
+  user2    User      @relation("ConversationsJoined", fields: [user2_id], references: [id], onDelete: Cascade)
+  messages Message[]
+  calls    Call[]
 
   @@unique([user1_id, user2_id])
   @@map("conversations")
@@ -201,8 +235,8 @@ model Message {
   encrypted_content String   @db.Text
   created_at        DateTime @default(now())
 
-  conversation      Conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
-  sender            User         @relation("SentMessages", fields: [sender_id], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  sender       User         @relation("SentMessages", fields: [sender_id], references: [id], onDelete: Cascade)
 
   @@index([conversation_id, created_at])
   @@map("messages")
@@ -216,8 +250,8 @@ model Group {
   created_at  DateTime @default(now())
   updated_at  DateTime @updatedAt
 
-  members     GroupMember[]
-  messages    GroupMessage[]
+  members  GroupMember[]
+  messages GroupMessage[]
 
   @@map("groups")
 }
@@ -230,8 +264,8 @@ model GroupMember {
   encrypted_group_key String   @db.Text
   joined_at           DateTime @default(now())
 
-  group               Group    @relation(fields: [group_id], references: [id], onDelete: Cascade)
-  user                User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  group Group @relation(fields: [group_id], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@unique([group_id, user_id])
   @@map("group_members")
@@ -244,112 +278,114 @@ model GroupMessage {
   encrypted_content String   @db.Text
   created_at        DateTime @default(now())
 
-  group             Group    @relation(fields: [group_id], references: [id], onDelete: Cascade)
-  sender            User     @relation("SentGroupMessages", fields: [sender_id], references: [id], onDelete: Cascade)
+  group  Group @relation(fields: [group_id], references: [id], onDelete: Cascade)
+  sender User  @relation("SentGroupMessages", fields: [sender_id], references: [id], onDelete: Cascade)
 
   @@index([group_id, created_at])
   @@map("group_messages")
 }
 
 model VaultFolder {
-  id              String      @id @default(uuid())
-  user_id         String
-  parent_id       String?
-  encrypted_name  String      @db.Text
-  created_at      DateTime    @default(now())
-  updated_at      DateTime    @updatedAt
+  id             String   @id @default(uuid())
+  user_id        String
+  parent_id      String?
+  encrypted_name String   @db.Text
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
 
-  user            User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  parent          VaultFolder?  @relation("FolderHierarchy", fields: [parent_id], references: [id], onDelete: SetNull)
-  children        VaultFolder[] @relation("FolderHierarchy")
-  files           VaultFile[]
+  user     User          @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  parent   VaultFolder?  @relation("FolderHierarchy", fields: [parent_id], references: [id], onDelete: SetNull)
+  children VaultFolder[] @relation("FolderHierarchy")
+  files    VaultFile[]
 
   @@map("vault_folders")
 }
 
 model VaultFile {
-  id                 String       @id @default(uuid())
+  id                 String   @id @default(uuid())
   user_id            String
   folder_id          String?
-  encrypted_metadata String       @db.Text
+  encrypted_metadata String   @db.Text
   storage_path       String
-  is_trashed         Boolean      @default(false)
-  is_favorite        Boolean      @default(false)
-  created_at         DateTime     @default(now())
-  updated_at         DateTime     @updatedAt
+  is_trashed         Boolean  @default(false)
+  is_favorite        Boolean  @default(false)
+  created_at         DateTime @default(now())
+  updated_at         DateTime @updatedAt
 
-  user               User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  folder             VaultFolder? @relation(fields: [folder_id], references: [id], onDelete: SetNull)
-  versions           FileVersion[]
+  user     User          @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  folder   VaultFolder?  @relation(fields: [folder_id], references: [id], onDelete: SetNull)
+  versions FileVersion[]
 
   @@map("vault_files")
 }
 
 model FileVersion {
-  id                 String      @id @default(uuid())
+  id                 String   @id @default(uuid())
   file_id            String
   storage_path       String
-  encrypted_metadata String      @db.Text
-  created_at         DateTime    @default(now())
+  encrypted_metadata String   @db.Text
+  created_at         DateTime @default(now())
 
-  file               VaultFile   @relation(fields: [file_id], references: [id], onDelete: Cascade)
+  file VaultFile @relation(fields: [file_id], references: [id], onDelete: Cascade)
 
   @@map("file_versions")
 }
 
 model VaultTag {
-  id              String   @id @default(uuid())
-  user_id         String
-  encrypted_name  String   @db.Text
-  color           String?
-  created_at      DateTime @default(now())
+  id             String   @id @default(uuid())
+  user_id        String
+  encrypted_name String   @db.Text
+  color          String?
+  created_at     DateTime @default(now())
 
-  user            User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@map("vault_tags")
 }
 
 model Call {
-  id              String      @id @default(uuid())
+  id              String    @id @default(uuid())
   conversation_id String
   caller_id       String
-  status          String      @default("RINGING") // RINGING, ONGOING, ENDED, MISSED
-  started_at      DateTime    @default(now())
+  status          String    @default("RINGING") // RINGING, ONGOING, ENDED, MISSED
+  started_at      DateTime  @default(now())
   ended_at        DateTime?
 
-  conversation    Conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
-  caller          User         @relation("Caller", fields: [caller_id], references: [id], onDelete: Cascade)
-  signals         CallSignal[]
+  conversation Conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  caller       User         @relation("Caller", fields: [caller_id], references: [id], onDelete: Cascade)
+  signals      CallSignal[]
 
   @@map("calls")
 }
 
 model CallSignal {
-  id              String      @id @default(uuid())
-  call_id         String
-  sender_id       String
-  type            String      // OFFER, ANSWER, ICE_CANDIDATE
-  payload         String      @db.Text
-  created_at      DateTime    @default(now())
+  id         String   @id @default(uuid())
+  call_id    String
+  sender_id  String
+  type       String // OFFER, ANSWER, ICE_CANDIDATE
+  payload    String   @db.Text
+  created_at DateTime @default(now())
 
-  call            Call        @relation(fields: [call_id], references: [id], onDelete: Cascade)
-  sender          User        @relation(fields: [sender_id], references: [id], onDelete: Cascade)
+  call   Call @relation(fields: [call_id], references: [id], onDelete: Cascade)
+  sender User @relation(fields: [sender_id], references: [id], onDelete: Cascade)
 
   @@index([call_id, created_at])
   @@map("call_signals")
 }
 
 model Note {
-  id                String      @id @default(uuid())
+  id                String   @id @default(uuid())
   user_id           String
-  encrypted_title   String      @db.Text
-  encrypted_content String      @db.Text
-  is_pinned         Boolean     @default(false)
-  created_at        DateTime    @default(now())
-  updated_at        DateTime    @updatedAt
+  encrypted_title   String   @db.Text
+  title_iv          String?  @db.Text
+  encrypted_content String   @db.Text
+  content_iv        String?  @db.Text
+  is_pinned         Boolean  @default(false)
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
 
-  user              User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  shares            NoteShare[]
+  user   User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  shares NoteShare[]
 
   @@map("notes")
 }
@@ -362,78 +398,78 @@ model NoteShare {
   access_level        String   @default("READ") // READ, WRITE
   created_at          DateTime @default(now())
 
-  note                Note     @relation(fields: [note_id], references: [id], onDelete: Cascade)
-  shared_with         User     @relation(fields: [shared_with_user_id], references: [id], onDelete: Cascade)
+  note        Note @relation(fields: [note_id], references: [id], onDelete: Cascade)
+  shared_with User @relation(fields: [shared_with_user_id], references: [id], onDelete: Cascade)
 
   @@unique([note_id, shared_with_user_id])
   @@map("note_shares")
 }
 
 model TaskBoard {
-  id              String       @id @default(uuid())
+  id              String   @id @default(uuid())
   user_id         String
-  encrypted_title String       @db.Text
-  created_at      DateTime     @default(now())
+  encrypted_title String   @db.Text
+  created_at      DateTime @default(now())
 
-  user            User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  columns         TaskColumn[]
+  user    User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  columns TaskColumn[]
 
   @@map("task_boards")
 }
 
 model TaskColumn {
-  id              String       @id @default(uuid())
-  board_id        String
-  name            String
-  order           Int
+  id       String @id @default(uuid())
+  board_id String
+  name     String
+  order    Int
 
-  board           TaskBoard    @relation(fields: [board_id], references: [id], onDelete: Cascade)
-  tasks           Task[]
+  board TaskBoard @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  tasks Task[]
 
   @@map("task_columns")
 }
 
 model Task {
-  id                    String       @id @default(uuid())
+  id                    String    @id @default(uuid())
   column_id             String
-  encrypted_title       String       @db.Text
-  encrypted_description String?      @db.Text
+  encrypted_title       String    @db.Text
+  encrypted_description String?   @db.Text
   order                 Int
   due_date              DateTime?
-  created_at            DateTime     @default(now())
-  updated_at            DateTime     @updatedAt
+  created_at            DateTime  @default(now())
+  updated_at            DateTime  @updatedAt
 
-  column                TaskColumn   @relation(fields: [column_id], references: [id], onDelete: Cascade)
+  column TaskColumn @relation(fields: [column_id], references: [id], onDelete: Cascade)
 
   @@map("tasks")
 }
 
 model EventCalendar {
-  id              String   @id @default(uuid())
-  user_id         String
-  encrypted_name  String   @db.Text
-  color_hex       String   @default("#e74c3c")
-  created_at      DateTime @default(now())
+  id             String   @id @default(uuid())
+  user_id        String
+  encrypted_name String   @db.Text
+  color_hex      String   @default("#e74c3c")
+  created_at     DateTime @default(now())
 
-  user            User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  events          Event[]
+  user   User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  events Event[]
 
   @@map("event_calendars")
 }
 
 model Event {
-  id                    String        @id @default(uuid())
+  id                    String   @id @default(uuid())
   calendar_id           String
-  encrypted_title       String        @db.Text
-  encrypted_description String?       @db.Text
-  encrypted_location    String?       @db.Text
+  encrypted_title       String   @db.Text
+  encrypted_description String?  @db.Text
+  encrypted_location    String?  @db.Text
   start_time            DateTime
   end_time              DateTime
-  is_all_day            Boolean       @default(false)
-  created_at            DateTime      @default(now())
-  updated_at            DateTime      @updatedAt
+  is_all_day            Boolean  @default(false)
+  created_at            DateTime @default(now())
+  updated_at            DateTime @updatedAt
 
-  calendar              EventCalendar @relation(fields: [calendar_id], references: [id], onDelete: Cascade)
+  calendar EventCalendar @relation(fields: [calendar_id], references: [id], onDelete: Cascade)
 
   @@map("events")
 }

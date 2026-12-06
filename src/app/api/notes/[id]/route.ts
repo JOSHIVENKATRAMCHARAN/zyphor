@@ -65,7 +65,9 @@ export async function PATCH(request: NextRequest, props: { params: Promise<{ id:
       where: { id: params.id },
       data: {
         encrypted_title: body.encrypted_title !== undefined ? body.encrypted_title : note.encrypted_title,
+        title_iv: body.title_iv !== undefined ? body.title_iv : note.title_iv,
         encrypted_content: body.encrypted_content !== undefined ? body.encrypted_content : note.encrypted_content,
+        content_iv: body.content_iv !== undefined ? body.content_iv : note.content_iv,
         is_pinned: body.is_pinned !== undefined ? body.is_pinned : note.is_pinned
       }
     });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+export { validatePasswordStrength } from "./password-policy";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LINK_ID_REGEX = /^[a-zA-Z0-9-]{3,64}$/;
@@ -37,22 +38,19 @@ export function isValidDateOnly(value: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
-export function validatePasswordStrength(password: string): string | null {
-  if (password.length < 12) return "Password must be at least 12 characters long.";
-  if (!/[A-Z]/.test(password)) return "Password must include at least one uppercase letter.";
-  if (!/[a-z]/.test(password)) return "Password must include at least one lowercase letter.";
-  if (!/[0-9]/.test(password)) return "Password must include at least one number.";
-  if (!/[^A-Za-z0-9]/.test(password)) return "Password must include at least one symbol.";
-  return null;
-}
-
 export function getClientIp(request: NextRequest): string {
+  const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  if (vercelIp) return vercelIp;
+
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+
   const xff = request.headers.get("x-forwarded-for");
   if (xff) {
     const first = xff.split(",")[0]?.trim();
     if (first) return first;
   }
-  return request.headers.get("x-real-ip") || "unknown";
+  return "unknown";
 }
 
 export function isSameOrigin(request: NextRequest): boolean {
@@ -74,6 +72,6 @@ export function noStoreJson(data: unknown, init?: ResponseInit): NextResponse {
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("Referrer-Policy", "no-referrer");
-  response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  response.headers.set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()");
   return response;
 }

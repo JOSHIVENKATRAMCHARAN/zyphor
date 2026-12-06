@@ -64,7 +64,7 @@ export function databaseUnavailableMessage(context: string): string {
 }
 
 export function schemaMissingMessage(context: string): string {
-  return `${context} cannot run because required database tables are missing. Run the Supabase SQL migration and Prisma generate.`;
+  return `${context} cannot run because required database tables are missing. Apply the versioned Prisma migrations and regenerate the Prisma client.`;
 }
 
 export function prismaClientOutOfSyncMessage(context: string): string {

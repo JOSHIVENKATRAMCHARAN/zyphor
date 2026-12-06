@@ -19,14 +19,29 @@ export default function P2PReceiver() {
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const receiveBufferRef = useRef<ArrayBuffer[]>([]);
   const receivedSizeRef = useRef(0);
+  const fileMetaRef = useRef<{name: string, size: number, mime: string} | null>(null);
+  const downloadUrlRef = useRef("");
+  const transferCompleteRef = useRef(false);
+  const transferFailedRef = useRef(false);
 
   useEffect(() => {
     if (!channelId) return;
+    fileMetaRef.current = null;
+    downloadUrlRef.current = "";
+    transferCompleteRef.current = false;
+    transferFailedRef.current = false;
 
     let pc = new RTCPeerConnection({
       iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
     });
     peerConnectionRef.current = pc;
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed") {
+        transferFailedRef.current = true;
+        setStatus("Connection failed");
+        setError("The browsers could not establish a direct connection. Try another network.");
+      }
+    };
 
     // Handle incoming data channel
     pc.ondatachannel = (event) => {
@@ -37,35 +52,58 @@ export default function P2PReceiver() {
 
       receiveChannel.onmessage = (e) => {
         if (typeof e.data === 'string') {
-          const msg = JSON.parse(e.data);
-          if (msg.type === 'metadata') {
-            setFileMeta({ name: msg.name, size: msg.size, mime: msg.mime });
-            setStatus("Receiving file...");
-            receiveBufferRef.current = [];
-            receivedSizeRef.current = 0;
-            setProgress(0);
-          } else if (msg.type === 'eof') {
-            setStatus("Transfer complete! Preparing download...");
-            
-            // Reconstruct file
-            const blob = new Blob(receiveBufferRef.current, { type: fileMeta?.mime || "application/octet-stream" });
-            const url = URL.createObjectURL(blob);
-            setDownloadUrl(url);
-            setStatus("Ready to download");
+          try {
+            const msg = JSON.parse(e.data);
+            if (msg.type === 'metadata') {
+              if (typeof msg.name !== "string" || !Number.isSafeInteger(msg.size) || msg.size < 0 || msg.size > 50 * 1024 * 1024 || typeof msg.mime !== "string") {
+                throw new Error("The sender provided invalid file details.");
+              }
+              const metadata = { name: msg.name, size: msg.size, mime: msg.mime || "application/octet-stream" };
+              fileMetaRef.current = metadata;
+              setFileMeta(metadata);
+              setStatus("Receiving file...");
+              receiveBufferRef.current = [];
+              receivedSizeRef.current = 0;
+              transferCompleteRef.current = false;
+              transferFailedRef.current = false;
+              setProgress(0);
+            } else if (msg.type === 'eof') {
+              const metadata = fileMetaRef.current;
+              if (!metadata || receivedSizeRef.current !== metadata.size) {
+                throw new Error("The transfer ended before all file data arrived.");
+              }
+              const blob = new Blob(receiveBufferRef.current, { type: metadata.mime });
+              const url = URL.createObjectURL(blob);
+              downloadUrlRef.current = url;
+              transferCompleteRef.current = true;
+              setProgress(100);
+              setDownloadUrl(url);
+              setStatus("Ready to download");
+            }
+          } catch (err) {
+            transferFailedRef.current = true;
+            const message = err instanceof Error ? err.message : "The incoming transfer is invalid.";
+            setError(message);
+            setStatus("Transfer failed");
+            receiveChannel.close();
           }
         } else {
-          // It's binary file data
+          const metadata = fileMetaRef.current;
+          if (!metadata || receivedSizeRef.current + e.data.byteLength > metadata.size) {
+            transferFailedRef.current = true;
+            setError("The sender transmitted unexpected file data.");
+            setStatus("Transfer failed");
+            receiveChannel.close();
+            return;
+          }
           receiveBufferRef.current.push(e.data);
           receivedSizeRef.current += e.data.byteLength;
-          
-          if (fileMeta) {
-            setProgress((receivedSizeRef.current / fileMeta.size) * 100);
-          }
+          setProgress(metadata.size === 0 ? 100 : (receivedSizeRef.current / metadata.size) * 100);
         }
       };
 
       receiveChannel.onclose = () => {
-        if (!downloadUrl) {
+        if (!transferCompleteRef.current && !transferFailedRef.current) {
            setStatus("Connection lost.");
            setError("The sender disconnected before the transfer finished.");
         }
@@ -88,23 +126,26 @@ export default function P2PReceiver() {
       }
     };
 
-    let lastPollId = 0;
+    const seenSignalIds = new Set<string>();
+    const pendingCandidates: RTCIceCandidateInit[] = [];
+    let pollInFlight = false;
     
     // Start polling for Host's Offer
     const connectToHost = async () => {
       try {
-        const res = await fetch(`/api/webrtc/signal?channelId=${channelId}&lastId=${lastPollId}`);
+        const res = await fetch(`/api/webrtc/signal?channelId=${channelId}`);
         if (res.ok) {
           const { signals } = await res.json();
-          let hasOffer = false;
-
           for (const signal of signals) {
-            lastPollId = Math.max(lastPollId, signal.id);
+            if (seenSignalIds.has(signal.id)) continue;
+            seenSignalIds.add(signal.id);
             
             if (signal.sender === "host") {
               if (signal.type === "offer" && pc.signalingState === "stable") {
-                hasOffer = true;
                 await pc.setRemoteDescription(new RTCSessionDescription(signal.data));
+                for (const candidate of pendingCandidates.splice(0)) {
+                  await pc.addIceCandidate(new RTCIceCandidate(candidate));
+                }
                 
                 // Create Answer
                 const answer = await pc.createAnswer();
@@ -123,38 +164,41 @@ export default function P2PReceiver() {
                 });
                 
                 setStatus("Answer sent, waiting for connection...");
-              } else if (signal.type === "candidate" && pc.remoteDescription) {
-                await pc.addIceCandidate(new RTCIceCandidate(signal.data));
+              } else if (signal.type === "candidate") {
+                if (pc.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(signal.data));
+                else pendingCandidates.push(signal.data as RTCIceCandidateInit);
               }
             }
           }
         }
       } catch (err) {
         console.error("Polling error:", err);
+      } finally {
+        pollInFlight = false;
       }
     };
 
     const pollInterval = setInterval(() => {
-       if (pc.signalingState === "closed" || pc.connectionState === "connected" || pc.iceConnectionState === "connected" || downloadUrl || error) {
+       if (pc.signalingState === "closed" || pc.connectionState === "connected" || pc.iceConnectionState === "connected" || transferCompleteRef.current || transferFailedRef.current) {
          clearInterval(pollInterval);
          return;
        }
+       if (pollInFlight) return;
+       pollInFlight = true;
        connectToHost();
     }, 2000);
     
     // Initial call
+    pollInFlight = true;
     connectToHost();
 
     return () => {
       clearInterval(pollInterval);
-      if (peerConnectionRef.current) {
-         peerConnectionRef.current.close();
-      }
-      if (downloadUrl) {
-         URL.revokeObjectURL(downloadUrl);
+      peerConnectionRef.current?.close();
+      if (downloadUrlRef.current) {
+         URL.revokeObjectURL(downloadUrlRef.current);
       }
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId]);
 
 

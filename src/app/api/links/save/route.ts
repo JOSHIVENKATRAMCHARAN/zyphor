@@ -30,9 +30,10 @@ export async function POST(request: NextRequest) {
 
     // Check if the link exists
     const link = await prisma.link.findUnique({
-      where: { id: linkId }
+      where: { id: linkId },
+      select: { lifecycle_status: true, expires_at: true, allow_save: true },
     });
-    if (!link) {
+    if (!link || link.lifecycle_status !== "ACTIVE" || link.expires_at <= new Date() || link.allow_save !== 1) {
       return noStoreJson({ error: "Link not found" }, { status: 404 });
     }
 

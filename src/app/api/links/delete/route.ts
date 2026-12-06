@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getClientIp, isSameOrigin, isValidLinkId } from '@/lib/security';
 import { isPrismaDatabaseConnectivityError } from '@/lib/prisma-errors';
-import { deleteObject, isStorageError } from '@/lib/postgres-storage';
+import { createStorageProvider } from '@/lib/storage/provider';
 
 export async function POST(request: NextRequest) {
   const contentType = request.headers.get('content-type') || '';
@@ -50,28 +50,31 @@ export async function POST(request: NextRequest) {
     // Verify ownership
     const link = await prisma.link.findUnique({
       where: { id: linkId },
-      include: { files: true }
+      select: {
+        id: true,
+        user_id: true,
+        files: { select: { storage_provider: true, storage_path: true } },
+      },
     });
     
     if (!link || link.user_id !== user.id) {
       return respond(403, { error: 'Forbidden' });
     }
 
-    // Clear blob data from each file (best-effort; cascade will remove the rows)
-    let allDeleted = true;
+    await prisma.link.updateMany({ where: { id: linkId, user_id: user.id }, data: { lifecycle_status: 'EXPIRING' } });
+
+    // Private Blob objects are deleted before their metadata. Legacy Postgres
+    // bytes are removed by the existing cascading delete.
+    const storage = createStorageProvider();
     for (const file of link.files) {
       try {
-        const storageRef = file.storage_path || file.id;
-        await deleteObject(storageRef);
+        if (file.storage_provider === 'vercel-blob' && file.storage_path.startsWith('uploads/')) {
+          await storage.delete(file.storage_path);
+        }
       } catch (err) {
-        if (isStorageError(err) && err.status === 404) continue;
-        console.error('Failed to clear file blob from Postgres Storage:', err);
-        allDeleted = false;
+        console.error('Failed to delete private Blob object:', err);
+        return respond(503, { error: 'Failed to delete one or more stored files.' });
       }
-    }
-
-    if (!allDeleted) {
-      return respond(500, { error: 'Failed to sync storage deletion, aborting database removal' });
     }
 
     // Delete link (Cascading delete will remove files and savedLinks)
@@ -84,9 +87,6 @@ export async function POST(request: NextRequest) {
     console.error('Delete error:', error);
     if (isPrismaDatabaseConnectivityError(error)) {
       return respond(503, { error: 'Database unavailable' }, '/dashboard?error=db_unavailable');
-    }
-    if (isStorageError(error)) {
-      return respond(error.status || 500, { error: error.message });
     }
     return respond(500, { error: 'Internal server error' });
   }

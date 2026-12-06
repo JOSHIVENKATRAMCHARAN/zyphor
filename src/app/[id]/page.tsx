@@ -8,9 +8,11 @@ import { useParams, useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { withCsrfHeaders } from "@/lib/csrf-client";
 
+type DownloadFile = { id: string; name: string; size: number; salt: string; iv: string };
+
 export default function DownloadPage() {
   const [password, setPassword] = useState("");
-  const [files, setFiles] = useState<any[]>([]);
+  const [files, setFiles] = useState<DownloadFile[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [decrypting, setDecrypting] = useState(false);
@@ -81,7 +83,7 @@ export default function DownloadPage() {
       });
   }, [linkId, status]);
 
-  const handleDownload = async (file: any) => {
+  const handleDownload = async (file: DownloadFile) => {
     if (!linkId) {
       setError("Invalid link.");
       return;
@@ -94,9 +96,23 @@ export default function DownloadPage() {
     setDecrypting(true);
     setError("");
     
+    let reservationId: string | null = null;
+    let reservationCompleted = false;
     try {
-      // Fetch encrypted file stream
-      const response = await fetch(`/api/download/${linkId}?fileId=${file.id}`);
+      const reserveResponse = await fetch(`/api/download/${linkId}/reserve`, {
+        method: "POST",
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ fileId: file.id }),
+      });
+      const reservation = await reserveResponse.json() as { reservationId?: string; error?: string };
+      if (!reserveResponse.ok || !reservation.reservationId) {
+        throw new Error(reservation.error || "Unable to reserve this download.");
+      }
+      reservationId = reservation.reservationId;
+
+      // Fetch encrypted bytes through the authorized private-storage route.
+      const query = new URLSearchParams({ fileId: file.id, reservationId });
+      const response = await fetch(`/api/download/${linkId}?${query.toString()}`);
       if (!response.ok) {
         const payload = await response.json().catch(() => null);
         throw new Error(payload?.error || "Failed to download file stream.");
@@ -106,6 +122,19 @@ export default function DownloadPage() {
       
       // Decrypt locally
       const decryptedBlob = await decryptData(buffer, password, file.salt, file.iv);
+
+      // Consume the limit only after the browser has received and authenticated
+      // the complete ciphertext with AES-GCM. Burn-after-download follows this ack.
+      const completionResponse = await fetch(`/api/download/${linkId}/complete`, {
+        method: "POST",
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ reservationId, succeeded: true }),
+      });
+      const completion = await completionResponse.json() as { success?: boolean; error?: string };
+      if (!completionResponse.ok || !completion.success) {
+        throw new Error(completion.error || "Unable to complete this download.");
+      }
+      reservationCompleted = true;
       
       // Trigger download
       const url = window.URL.createObjectURL(decryptedBlob);
@@ -117,9 +146,16 @@ export default function DownloadPage() {
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
     } catch (err) {
-      setError("Decryption failed. Incorrect password or corrupted file.");
+      setError(err instanceof Error ? err.message : "Download failed.");
       console.error(err);
     } finally {
+      if (reservationId && !reservationCompleted) {
+        await fetch(`/api/download/${linkId}/complete`, {
+          method: "POST",
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ reservationId, succeeded: false }),
+        }).catch(() => undefined);
+      }
       setDecrypting(false);
     }
   };

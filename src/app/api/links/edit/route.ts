@@ -49,7 +49,7 @@ export async function PATCH(request: NextRequest) {
       where: { id }
     });
     
-    if (!link || link.user_id !== user.id) {
+    if (!link || link.user_id !== user.id || link.lifecycle_status !== "ACTIVE") {
       return noStoreJson({ error: 'Forbidden' }, { status: 403 });
     }
 
@@ -61,9 +61,9 @@ export async function PATCH(request: NextRequest) {
     if (date.getTime() < Date.now() - 60_000) {
       return noStoreJson({ error: 'Expiration time cannot be in the past.' }, { status: 400 });
     }
-    const oneYearMs = 365 * 24 * 60 * 60 * 1000;
-    if (date.getTime() > Date.now() + oneYearMs) {
-      return noStoreJson({ error: 'Expiration cannot be more than 1 year from now.' }, { status: 400 });
+    const maxLifetimeMs = 365 * 24 * 60 * 60 * 1000;
+    if (date.getTime() > link.created_at.getTime() + maxLifetimeMs) {
+      return noStoreJson({ error: 'A share link cannot remain active for more than 1 year from its creation.' }, { status: 400 });
     }
     
     const allowSaveInt = allowSave === false ? 0 : 1;

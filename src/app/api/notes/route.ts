@@ -41,9 +41,14 @@ export async function POST(request: NextRequest) {
       return noStoreJson({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { encrypted_title, encrypted_content, is_pinned } = await request.json();
+    const { encrypted_title, title_iv, encrypted_content, content_iv, is_pinned } = await request.json();
 
-    if (!encrypted_title || !encrypted_content) {
+    if (
+      typeof encrypted_title !== "string" || !encrypted_title ||
+      typeof title_iv !== "string" || !title_iv ||
+      typeof encrypted_content !== "string" ||
+      typeof content_iv !== "string" || !content_iv
+    ) {
       return noStoreJson({ error: "Missing required fields" }, { status: 400 });
     }
 
@@ -51,7 +56,9 @@ export async function POST(request: NextRequest) {
       data: {
         user_id: user.id,
         encrypted_title,
+        title_iv,
         encrypted_content,
+        content_iv,
         is_pinned: is_pinned || false
       }
     });

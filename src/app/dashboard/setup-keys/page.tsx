@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Shield, Key, CheckCircle, Loader2 } from "lucide-react";
 import { generateRSAKeyPair, exportPublicKeyToJWK } from "@/lib/crypto";
+import { storeIdentityPrivateKey } from "@/lib/note-key-store";
 
 export default function SetupKeysPage() {
   const router = useRouter();
@@ -15,15 +16,29 @@ export default function SetupKeysPage() {
       setStatus("generating");
       setError(null);
 
+      const sessionResponse = await fetch("/api/auth/me", { cache: "no-store" });
+      const sessionData = await sessionResponse.json();
+      const userId = sessionData.user?.id;
+      if (!sessionResponse.ok || typeof userId !== "string") throw new Error("Could not identify the signed-in account.");
+      const registeredKeyResponse = await fetch(`/api/keys?userId=${encodeURIComponent(userId)}`, { cache: "no-store" });
+      if (registeredKeyResponse.ok) throw new Error("A public key is already registered for this account. Key replacement is not supported because it could make existing messages unreadable.");
+      if (registeredKeyResponse.status !== 404) throw new Error("Could not check whether this account already has a device key.");
+
       // 1. Generate RSA-OAEP 4096-bit key pair
       const keyPair = await generateRSAKeyPair();
 
       // 2. Export Public Key to JWK
       const publicKeyJWK = await exportPublicKeyToJWK(keyPair.publicKey);
 
-      // 3. (Mock) Save Private Key locally (e.g. IndexedDB)
-      // In a real app we'd use localforage or native IndexedDB here:
-      // await localforage.setItem('zyphor_private_key', keyPair.privateKey);
+      const exportedPrivateKey = await window.crypto.subtle.exportKey("jwk", keyPair.privateKey);
+      const devicePrivateKey = await window.crypto.subtle.importKey(
+        "jwk",
+        exportedPrivateKey,
+        { name: "RSA-OAEP", hash: "SHA-256" },
+        false,
+        ["decrypt"]
+      );
+      await storeIdentityPrivateKey(userId, devicePrivateKey);
       
       setStatus("uploading");
 
@@ -48,9 +63,9 @@ export default function SetupKeysPage() {
         router.push("/dashboard");
       }, 2000);
 
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      setError(err.message || "An error occurred during key generation");
+      setError(err instanceof Error ? err.message : "An error occurred during key generation");
       setStatus("idle");
     }
   };
@@ -66,8 +81,7 @@ export default function SetupKeysPage() {
         <h1 style={{ fontSize: "1.75rem", fontWeight: "700", marginBottom: "1rem" }}>Secure Your Device</h1>
         
         <p style={{ color: "var(--text-secondary)", marginBottom: "2rem", lineHeight: "1.6" }}>
-          Zyphor uses End-to-End Encryption. We need to generate a unique cryptographic key pair for this device. 
-          Your private key will never leave this browser.
+          Direct messages are encrypted in your browser with a device key pair. Generate a key for this account; the private key is stored in this browser and is not uploaded.
         </p>
 
         {error && (
@@ -103,7 +117,7 @@ export default function SetupKeysPage() {
         {status === "done" && (
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "1rem", color: "#2ecc71" }}>
             <CheckCircle size={48} />
-            <p style={{ fontWeight: "600", fontSize: "1.1rem" }}>Device Secured!</p>
+            <p style={{ fontWeight: "600", fontSize: "1.1rem" }}>Device key saved and public key registered</p>
             <p style={{ color: "var(--text-secondary)", fontSize: "0.9rem" }}>Redirecting to dashboard...</p>
           </div>
         )}

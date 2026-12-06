@@ -9,7 +9,6 @@ type SignalRow = {
   sender: string;
   type: string;
   data: string;
-  timestamp: bigint;
 };
 
 const ALLOWED_SIGNAL_SENDERS = new Set(["host", "client"]);
@@ -110,7 +109,6 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const channelId = searchParams.get("channelId");
-    const lastIdRaw = searchParams.get("lastId");
     
     if (!channelId || !isValidChannelId(channelId)) {
       return noStoreJson(
@@ -118,8 +116,6 @@ export async function GET(req: NextRequest) {
         { status: 400 }
       );
     }
-
-    const lastId = lastIdRaw && /^\d{1,20}$/.test(lastIdRaw) ? BigInt(lastIdRaw) : BigInt(0);
 
     const ip = getClientIp(req);
     const allowed = await checkRateLimit(`${ip}:${channelId}`, "webrtc_signal_get", 1800, 5);
@@ -130,14 +126,13 @@ export async function GET(req: NextRequest) {
     const signals = await prisma.signal.findMany({
       where: {
         channel_id: channelId,
-        ...(lastId > 0 ? { timestamp: { gt: lastId } } : {}),
       },
-      orderBy: { timestamp: 'asc' },
-      take: 250,
+      orderBy: [{ timestamp: 'asc' }, { id: 'asc' }],
+      take: 500,
     }) as SignalRow[];
 
     const parsedSignals = signals.map((signal: SignalRow) => ({
-      id: signal.timestamp.toString(),
+      id: signal.id,
       channel_id: signal.channel_id,
       sender: signal.sender,
       type: signal.type,

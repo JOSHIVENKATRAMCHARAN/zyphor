@@ -8,6 +8,7 @@ import { Turnstile } from "@marsidev/react-turnstile";
 import { withCsrfHeaders } from "@/lib/csrf-client";
 
 const TURNSTILE_FLAG = process.env.NEXT_PUBLIC_TURNSTILE_ENABLED?.toLowerCase();
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
 const TURNSTILE_ENABLED =
   TURNSTILE_FLAG === "true" ? true :
   TURNSTILE_FLAG === "false" ? false :
@@ -94,19 +95,23 @@ export default function RegisterPage() {
               Use at least 12 characters with uppercase, lowercase, number, and symbol.
             </p>
           </div>
-          {TURNSTILE_ENABLED ? (
+          {TURNSTILE_ENABLED && TURNSTILE_SITE_KEY ? (
             <div style={{ display: "flex", justifyContent: "center", minHeight: "65px" }}>
               <Turnstile
-                siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "0x4AAAAAAFrUwteEs64_zkZa"}
+                siteKey={TURNSTILE_SITE_KEY}
                 onSuccess={(token) => setTurnstileToken(token)}
               />
+            </div>
+          ) : TURNSTILE_ENABLED ? (
+            <div role="alert" style={{ color: "#ff4444", fontSize: "0.8rem", textAlign: "center" }}>
+              Account verification is not configured for this deployment.
             </div>
           ) : (
             <div style={{ color: "var(--text-secondary)", fontSize: "0.8rem", textAlign: "center" }}>
               Turnstile disabled for local development.
             </div>
           )}
-          <button type="submit" className="btn btn-primary" disabled={loading || (TURNSTILE_ENABLED && !turnstileToken)} style={{ width: "100%", padding: "1rem" }}>
+          <button type="submit" className="btn btn-primary" disabled={loading || (TURNSTILE_ENABLED && (!TURNSTILE_SITE_KEY || !turnstileToken))} style={{ width: "100%", padding: "1rem" }}>
             {loading ? "Loading, please wait..." : "Sign Up"}
           </button>
         </form>

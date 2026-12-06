@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "rootDir": "src",
+    "outDir": ".test-dist",
+    "noEmit": false
+  },
+  "include": [
+    "src/lib/__tests__/*.test.ts",
+    "src/lib/storage/__tests__/*.test.ts"
+  ]
+}

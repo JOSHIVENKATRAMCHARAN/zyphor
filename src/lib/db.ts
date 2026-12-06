@@ -121,6 +121,10 @@ function normalizeConnectionStringForPg(
 function createPrismaClient() {
   const connectionString = getConnectionString();
   const disableTlsVerification = shouldDisableTlsVerification(connectionString);
+  const requestedPoolMax = Number.parseInt(process.env.PG_POOL_MAX || "3", 10);
+  const poolMax = Number.isSafeInteger(requestedPoolMax) && requestedPoolMax >= 1 && requestedPoolMax <= 20
+    ? requestedPoolMax
+    : 3;
   const normalizedConnectionString = normalizeConnectionStringForPg(
     connectionString,
     disableTlsVerification
@@ -128,6 +132,9 @@ function createPrismaClient() {
 
   const adapter = new PrismaPg({
     connectionString: normalizedConnectionString,
+    max: poolMax,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 5_000,
     ...(disableTlsVerification ? { ssl: { rejectUnauthorized: false } } : {}),
   });
 

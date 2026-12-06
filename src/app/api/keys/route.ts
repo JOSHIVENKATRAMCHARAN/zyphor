@@ -15,24 +15,20 @@ export async function POST(request: NextRequest) {
       return noStoreJson({ error: "Invalid public key" }, { status: 400 });
     }
 
-    // Upsert the public key for the user (assuming 1 identity key per user for now)
     const existingKey = await prisma.userKey.findFirst({
       where: { user_id: user.id }
     });
 
     if (existingKey) {
-      await prisma.userKey.update({
-        where: { id: existingKey.id },
-        data: { public_key }
-      });
-    } else {
-      await prisma.userKey.create({
-        data: {
-          user_id: user.id,
-          public_key
-        }
-      });
+      return noStoreJson({ error: "A device key is already registered; key replacement is not supported." }, { status: 409 });
     }
+
+    await prisma.userKey.create({
+      data: {
+        user_id: user.id,
+        public_key
+      }
+    });
 
     return noStoreJson({ success: true, message: "Public key saved successfully" });
   } catch (error) {

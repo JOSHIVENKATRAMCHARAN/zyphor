@@ -2,7 +2,7 @@ pipeline {
   agent any
 
   tools {
-    nodejs 'node-20-lts'
+    nodejs 'node-24-lts'
   }
 
   options {
@@ -36,6 +36,8 @@ pipeline {
       steps {
         sh 'npx prisma generate'
         sh 'npx tsc --noEmit'
+        sh 'npm run lint'
+        sh 'npm run test'
       }
     }
 

@@ -1,32 +1,30 @@
-version: '3.8'
-
 services:
   zyphor-db:
     image: postgres:15-alpine
     restart: always
     environment:
-      POSTGRES_USER: zyphor_admin
-      POSTGRES_PASSWORD: supersecretpassword
-      POSTGRES_DB: zyphor_production
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - zyphor_pgdata:/var/lib/postgresql/data
 
   zyphor-web:
-    build: .
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
+        NEXT_PUBLIC_TURNSTILE_ENABLED: ${NEXT_PUBLIC_TURNSTILE_ENABLED:-false}
     restart: always
+    env_file:
+      - .env
     expose:
       - "3000"
     environment:
-      # Database connection URL for Prisma
-      - DATABASE_URL=postgresql://zyphor_admin:supersecretpassword@zyphor-db:5432/zyphor_production?schema=public
-      # NextAuth configuration
-      - NEXTAUTH_URL=http://localhost:3000
-      - NEXTAUTH_SECRET=zyphor_super_secret_session_key_production
-      # Storage and other API keys (replace with real values in production)
-      - SUPABASE_URL=https://your-project.supabase.co
-      - SUPABASE_ANON_KEY=your-anon-key
+      DATABASE_URL: ${DOCKER_DATABASE_URL:?Set DOCKER_DATABASE_URL in .env}
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
     depends_on:
       - zyphor-db
 

@@ -53,7 +53,7 @@ export default async function NotesPage() {
             <h2 style={{ fontSize: "1.5rem", fontWeight: "600" }}>All Notes</h2>
           </div>
 
-          <NoteGrid notes={notes as any} />
+          <NoteGrid notes={notes} />
         </div>
       </div>
     </main>

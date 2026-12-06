@@ -2,9 +2,19 @@
 
 import { useEffect, useState , use } from "react";
 import Link from "next/link";
-import { ArrowLeft, Save, Share2, Shield, Lock, Unlock, Database } from "lucide-react";
-import { importAESKeyFromRaw, base64ToArrayBuffer, generateAESKey, encryptTextWithAES, decryptTextWithAES } from "@/lib/crypto";
+import { ArrowLeft, Save, Shield, Lock, Unlock, Database } from "lucide-react";
+import { encryptTextWithAES, decryptTextWithAES } from "@/lib/crypto";
+import { loadNoteKey } from "@/lib/note-key-store";
 import { motion, AnimatePresence } from "framer-motion";
+
+type NoteCiphertext = {
+  encrypted_title: string;
+  title_iv: string | null;
+  encrypted_content: string;
+  content_iv: string | null;
+};
+
+type ReadyNoteCiphertext = Omit<NoteCiphertext, "title_iv" | "content_iv"> & { title_iv: string; content_iv: string };
 
 export default function NoteEditorPage(props: { params: Promise<{ id: string }> }) {
   const params = use(props.params);
@@ -13,7 +23,8 @@ export default function NoteEditorPage(props: { params: Promise<{ id: string }> 
   const [isSaving, setIsSaving] = useState(false);
   const [isDecrypting, setIsDecrypting] = useState(true);
   const [aesKey, setAesKey] = useState<CryptoKey | null>(null);
-  const [dbPayload, setDbPayload] = useState<any>(null);
+  const [dbPayload, setDbPayload] = useState<ReadyNoteCiphertext | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadNote() {
@@ -29,48 +40,37 @@ export default function NoteEditorPage(props: { params: Promise<{ id: string }> 
           }
           throw new Error("Failed to fetch note");
         }
-        const data = await res.json();
+        const data = await res.json() as { note: NoteCiphertext };
         const note = data.note;
 
-        // 2. Load AES key from localStorage
-        const base64Key = localStorage.getItem(`zyphor_note_key_${params.id}`);
-        let key: CryptoKey;
-        if (base64Key) {
-          const rawBuffer = base64ToArrayBuffer(base64Key);
-          key = await importAESKeyFromRaw(rawBuffer);
-        } else {
-          console.warn("AES key not found locally. Re-generating for demo purposes.");
-          key = await generateAESKey();
+        const key = await loadNoteKey(params.id);
+        if (!key) {
+          setTitle("Encrypted note unavailable");
+          setLoadError("This note's key is not available in this browser. It cannot be opened or safely edited here.");
+          setIsDecrypting(false);
+          return;
         }
         setAesKey(key);
 
+        // 3. Decrypt
+        if (!note.title_iv || !note.content_iv) throw new Error("Encryption metadata is missing.");
+        const decTitle = await decryptTextWithAES(key, note.title_iv, note.encrypted_title);
+        const decContent = await decryptTextWithAES(key, note.content_iv, note.encrypted_content);
         setDbPayload({
           encrypted_title: note.encrypted_title,
           title_iv: note.title_iv,
           encrypted_content: note.encrypted_content,
           content_iv: note.content_iv
         });
-
-        // 3. Decrypt
-        if (note.encrypted_title && note.title_iv) {
-          const decTitle = await decryptTextWithAES(key, note.title_iv, note.encrypted_title);
-          setTitle(decTitle);
-        } else {
-          setTitle("Untitled Note");
-        }
-
-        if (note.encrypted_content && note.content_iv) {
-          const decContent = await decryptTextWithAES(key, note.content_iv, note.encrypted_content);
-          setContent(decContent);
-        } else {
-          setContent("");
-        }
+        setTitle(decTitle);
+        setContent(decContent);
         
         setIsDecrypting(false);
 
       } catch (err) {
         console.error("Decryption failed", err);
-        setTitle("Error decrypting note");
+        setTitle("Encrypted note unavailable");
+        setLoadError("This note could not be decrypted with the key stored on this device. Editing and saving are disabled to protect the ciphertext.");
         setIsDecrypting(false);
       }
     }
@@ -78,7 +78,7 @@ export default function NoteEditorPage(props: { params: Promise<{ id: string }> 
   }, [params.id]);
 
   const handleSave = async () => {
-    if (!aesKey) return;
+    if (!aesKey || loadError) return;
     setIsSaving(true);
     
     try {
@@ -121,16 +121,13 @@ export default function NoteEditorPage(props: { params: Promise<{ id: string }> 
             <ArrowLeft size={18} /> Back
           </Link>
           <div style={{ height: "24px", width: "1px", background: "var(--glass-border)" }} />
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "#2ecc71" }}>
-            <Shield size={16} /> <span style={{ fontSize: "0.85rem", fontWeight: "600" }}>E2E Encrypted</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "var(--text-secondary)" }}>
+            <Shield size={16} /> <span style={{ fontSize: "0.85rem", fontWeight: "600" }}>Device key stored locally</span>
           </div>
         </div>
 
         <div style={{ display: "flex", gap: "1rem" }}>
-          <button className="btn btn-secondary" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <Share2 size={16} /> Share
-          </button>
-          <button className="btn btn-primary" onClick={handleSave} disabled={isSaving || isDecrypting} style={{ display: "flex", alignItems: "center", gap: "0.5rem", background: "#e67e22" }}>
+          <button className="btn btn-primary" onClick={handleSave} disabled={isSaving || isDecrypting || !aesKey || Boolean(loadError)} style={{ display: "flex", alignItems: "center", gap: "0.5rem", background: "#e67e22" }}>
             {isSaving ? <Lock size={16} /> : <Save size={16} />} 
             {isSaving ? "Encrypting..." : "Save Note"}
           </button>
@@ -163,12 +160,14 @@ export default function NoteEditorPage(props: { params: Promise<{ id: string }> 
                   transition={{ duration: 0.4 }}
                   style={{ display: "flex", flexDirection: "column", flex: 1 }}
                 >
+                  {loadError ? <p role="alert" style={{ color: "#e74c3c", lineHeight: 1.5 }}>{loadError}</p> : null}
                   <input 
                     type="text" 
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     style={{ fontSize: "2.5rem", fontWeight: "700", background: "transparent", border: "none", color: "var(--text-main)", outline: "none", marginBottom: "2rem", width: "100%" }}
                     placeholder="Note Title"
+                    disabled={!aesKey || Boolean(loadError)}
                   />
                   
                   <textarea 
@@ -176,6 +175,7 @@ export default function NoteEditorPage(props: { params: Promise<{ id: string }> 
                     onChange={(e) => setContent(e.target.value)}
                     style={{ flex: 1, fontSize: "1.1rem", lineHeight: "1.6", background: "transparent", border: "none", color: "var(--text-main)", outline: "none", resize: "none", width: "100%" }}
                     placeholder="Start typing securely..."
+                    disabled={!aesKey || Boolean(loadError)}
                   />
                 </motion.div>
               )}

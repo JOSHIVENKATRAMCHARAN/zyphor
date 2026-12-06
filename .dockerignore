@@ -4,8 +4,11 @@ node_modules
 npm-debug.log
 README.md
 .next
+.test-dist
 .git
 .env
+.env.*
+!.env.example
 .env.local
 .env.development.local
 .env.test.local

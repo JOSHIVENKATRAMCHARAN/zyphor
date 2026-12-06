@@ -4,17 +4,21 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Lock, Shield, Zap, UploadCloud, CheckCircle2, Copy, Share2, Mail, MessageCircle, Send } from "lucide-react";
-import { encryptFile } from "@/lib/crypto";
+import { arrayBufferToBase64, encryptFile } from "@/lib/crypto";
 import { generateMemorablePassphrase } from "@/lib/words";
+import { secureRandomString } from "@/lib/secure-random";
+import { validatePasswordStrength } from "@/lib/password-policy";
 import { withCsrfHeaders } from "@/lib/csrf-client";
 import SiteFooter from "@/components/SiteFooter";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
+import { uploadPresigned } from "@vercel/blob/client";
 
 // Define the available password modes
 type PasswordMode = "auto" | "random" | "memorable" | "custom" | "webrtc";
 type PreviewKind = "image" | "video" | "audio" | "pdf";
 const MAX_UPLOAD_FILE_BYTES = 50 * 1024 * 1024;
 const TURNSTILE_FLAG = process.env.NEXT_PUBLIC_TURNSTILE_ENABLED?.toLowerCase();
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
 const TURNSTILE_ENABLED = TURNSTILE_FLAG === "true" ? true : TURNSTILE_FLAG === "false" ? false : process.env.NODE_ENV === "production";
 
 async function readUploadResponse(response: Response): Promise<{ success?: boolean; error?: string; linkId?: string }> {
@@ -29,9 +33,6 @@ async function readUploadResponse(response: Response): Promise<{ success?: boole
 
   if (response.ok && payload) return payload;
   if (payload?.error) throw new Error(payload.error);
-  if (response.status === 413) {
-    throw new Error("The upload is larger than the server's request limit. Please choose smaller files or ask the administrator to allow 512 MB requests.");
-  }
   throw new Error(`Upload request failed (${response.status}). Please try again.`);
 }
 
@@ -70,6 +71,8 @@ export default function Home() {
   const [webrtcStatus, setWebrtcStatus] = useState("");
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const dataChannelRef = useRef<RTCDataChannel | null>(null);
+  const signalPollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const webrtcTransferCompleteRef = useRef(false);
   const router = useRouter();
 
   const previewableFiles = useMemo(
@@ -113,6 +116,12 @@ export default function Home() {
       .catch(() => setIsLoadingAuth(false));
   }, []);
 
+  useEffect(() => () => {
+    if (signalPollIntervalRef.current) clearInterval(signalPollIntervalRef.current);
+    dataChannelRef.current?.close();
+    peerConnectionRef.current?.close();
+  }, []);
+
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
       const selectedFiles = Array.from(e.target.files);
@@ -133,11 +142,17 @@ export default function Home() {
 
   const startWebrtcSession = async () => {
     if (files.length === 0) return alert("Files are required.");
+    if (files.length !== 1) return alert("Live P2P currently supports one file per transfer. Select one file or use an encrypted link for multiple files.");
     const oversizedFile = files.find((file) => file.size > MAX_UPLOAD_FILE_BYTES);
     if (oversizedFile) return alert(`File exceeds the 50 MB limit: ${oversizedFile.name}`);
+
+    if (signalPollIntervalRef.current) clearInterval(signalPollIntervalRef.current);
+    dataChannelRef.current?.close();
+    peerConnectionRef.current?.close();
+    webrtcTransferCompleteRef.current = false;
     
     // 1. Generate a unique channel ID
-    const channelId = Math.random().toString(36).substring(2, 15);
+    const channelId = crypto.randomUUID().replace(/-/g, "");
     const linkDetail = `${window.location.origin}/p2p/${channelId}`;
     setShareLink(linkDetail);
     setIsWebrtcConnecting(true);
@@ -148,6 +163,12 @@ export default function Home() {
       iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
     });
     peerConnectionRef.current = pc;
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed") {
+        setWebrtcStatus("Could not connect. This network may require a relay server.");
+        setIsWebrtcConnecting(false);
+      }
+    };
 
     // 3. Create Data Channel for file transfer
     const dc = pc.createDataChannel("fileTransfer");
@@ -159,7 +180,10 @@ export default function Home() {
     };
     
     dc.onclose = () => {
-      if (progress < 100) setWebrtcStatus("Connection lost. Transfer failed.");
+      if (!webrtcTransferCompleteRef.current) {
+        setWebrtcStatus("Connection lost. Transfer failed.");
+        setIsWebrtcConnecting(false);
+      }
     };
 
     // 4. Handle ICE candidates (send to signaling server)
@@ -184,7 +208,7 @@ export default function Home() {
       await pc.setLocalDescription(offer);
       
       // Send offer to signaling server
-      await fetch("/api/webrtc/signal", {
+      const offerResponse = await fetch("/api/webrtc/signal", {
         method: "POST",
         headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
@@ -194,39 +218,53 @@ export default function Home() {
           data: offer
         })
       });
+      if (!offerResponse.ok) throw new Error("Could not start the live transfer signaling session.");
       
       setWebrtcStatus("Waiting for recipient to open the link...");
       
       // 6. Start polling for Answer and receiver's ICE candidates
-      let lastPollId = 0;
+      const seenSignalIds = new Set<string>();
+      const pendingCandidates: RTCIceCandidateInit[] = [];
+      let pollInFlight = false;
       const pollInterval = setInterval(async () => {
         if (pc.signalingState === "closed" || pc.connectionState === "connected" || pc.iceConnectionState === "connected") {
           clearInterval(pollInterval);
+          signalPollIntervalRef.current = null;
           return;
         }
+        if (pollInFlight) return;
         
         try {
-          const res = await fetch(`/api/webrtc/signal?channelId=${channelId}&lastId=${lastPollId}`);
+          pollInFlight = true;
+          const res = await fetch(`/api/webrtc/signal?channelId=${channelId}`);
           if (res.ok) {
             const { signals } = await res.json();
             
             for (const signal of signals) {
-              lastPollId = Math.max(lastPollId, signal.id);
+              if (seenSignalIds.has(signal.id)) continue;
+              seenSignalIds.add(signal.id);
               
               if (signal.sender === "client") {
                 if (signal.type === "answer" && pc.signalingState === "have-local-offer") {
                   await pc.setRemoteDescription(new RTCSessionDescription(signal.data));
+                  for (const candidate of pendingCandidates.splice(0)) {
+                    await pc.addIceCandidate(new RTCIceCandidate(candidate));
+                  }
                   setWebrtcStatus("Recipient found! Connecting...");
-                } else if (signal.type === "candidate" && pc.remoteDescription) {
-                  await pc.addIceCandidate(new RTCIceCandidate(signal.data));
+                } else if (signal.type === "candidate") {
+                  if (pc.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(signal.data));
+                  else pendingCandidates.push(signal.data as RTCIceCandidateInit);
                 }
               }
             }
           }
         } catch (err) {
           console.error("Polling error:", err);
+        } finally {
+          pollInFlight = false;
         }
       }, 2000);
+      signalPollIntervalRef.current = pollInterval;
       
     } catch (err) {
       console.error("Error creating WebRTC offer:", err);
@@ -276,9 +314,11 @@ export default function Home() {
           } else {
             // Done sending
             dc.send(JSON.stringify({ type: 'eof' }));
+            webrtcTransferCompleteRef.current = true;
             setWebrtcStatus("Transfer complete!");
             setProgress(100);
             setUploading(false);
+            setIsWebrtcConnecting(false);
           }
         });
       }
@@ -305,6 +345,10 @@ export default function Home() {
       router.push("/login?next=%2F");
       return;
     }
+    if (passwordMode === "webrtc") {
+      return startWebrtcSession();
+    }
+
     if (TURNSTILE_ENABLED && !turnstileToken) {
       alert("Please complete the security check before uploading.");
       return;
@@ -318,66 +362,100 @@ export default function Home() {
 
     // Handle password generation based on mode
     if (passwordMode === "auto") {
-      encryptionKey = Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 10);
+      encryptionKey = secureRandomString(32, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
       shouldEmbedInLink = true;
     } else if (passwordMode === "random") {
-      // Generate a strong random password (e.g. A8!x9Qz2)
       const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()_+";
-      for (let i = 0; i < 16; i++) {
-        encryptionKey += chars.charAt(Math.floor(Math.random() * chars.length));
-      }
+      encryptionKey = secureRandomString(16, chars);
       shouldDisplayToUser = true;
     } else if (passwordMode === "memorable") {
-      encryptionKey = generateMemorablePassphrase(3);
+      encryptionKey = generateMemorablePassphrase(8);
       shouldDisplayToUser = true;
     } else if (passwordMode === "custom") {
       if (!password) return alert("Please enter your custom password.");
+      const passwordError = validatePasswordStrength(password);
+      if (passwordError) return alert(passwordError);
       encryptionKey = password;
-    } else if (passwordMode === "webrtc") {
-      return startWebrtcSession(); // Trigger WebRTC flow
     }
     
     setUploading(true);
     setProgress(10); // Start progress
 
     try {
-      const formData = new FormData();
-      formData.append("maxDownloads", isOneTime ? "1" : "0");
-      formData.append("isProtected", "true");
-      formData.append("allowSave", allowSave.toString());
-      formData.append("authRequired", authRequired.toString());
-      if (TURNSTILE_ENABLED && turnstileToken) formData.append("turnstileToken", turnstileToken);
-
-      
-      if (customLinkId) {
-        formData.append("customLinkId", customLinkId);
-      }
-      
-      let currentProgress = 10;
-      
-      for (const file of files) {
-        // Encrypt file locally
-        const { encryptedData, salt, iv } = await encryptFile(file, encryptionKey);
-        
-        formData.append("files", encryptedData, `${file.name}.enc`);
-        formData.append("salt", window.btoa(String.fromCharCode(...Array.from(salt))));
-        formData.append("iv", window.btoa(String.fromCharCode(...Array.from(iv))));
-        formData.append("originalName", file.name);
-        formData.append("originalMime", file.type || "application/octet-stream");
-        
-        currentProgress += (80 / files.length);
-        setProgress(currentProgress);
-      }
-
-      // Upload to server
-      const res = await fetch("/api/upload", {
+      const initResponse = await fetch("/api/upload", {
         method: "POST",
-        headers: withCsrfHeaders(),
-        body: formData,
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          maxDownloads: isOneTime ? 1 : 0,
+          burnAfterDownload: isOneTime,
+          allowSave,
+          authRequired,
+          customLinkId: customLinkId || undefined,
+          turnstileToken: TURNSTILE_ENABLED ? turnstileToken : undefined,
+        }),
       });
+      const initialized = await readUploadResponse(initResponse);
+      if (!initialized.success || !initialized.linkId) throw new Error("The upload could not be initialized.");
+      const linkId = initialized.linkId;
+      let uploadedCount = 0;
 
-      const data = await readUploadResponse(res);
-      if (data.success && data.linkId) {
+      try {
+        for (const file of files) {
+          // Encryption and each upload are streamed one at a time to keep browser memory bounded.
+          const { encryptedData, salt, iv } = await encryptFile(file, encryptionKey);
+          const metadataResponse = await fetch("/api/upload/file", {
+            method: "POST",
+            headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({
+              linkId,
+              originalName: file.name,
+              size: encryptedData.size,
+              salt: arrayBufferToBase64(salt),
+              iv: arrayBufferToBase64(iv),
+              mimeType: file.type || "application/octet-stream",
+            }),
+          });
+          const metadata = await metadataResponse.json() as { success?: boolean; fileId?: string; pathname?: string; error?: string };
+          if (!metadataResponse.ok || !metadata.success || !metadata.fileId || !metadata.pathname) {
+            throw new Error(metadata.error || "Unable to prepare a file upload.");
+          }
+
+          const fileProgressBase = 10 + (80 * uploadedCount) / files.length;
+          const uploadedBlob = await uploadPresigned(metadata.pathname, encryptedData, {
+            access: "private",
+            handleUploadUrl: "/api/upload/blob",
+            clientPayload: JSON.stringify({ linkId, fileId: metadata.fileId }),
+            contentType: "application/octet-stream",
+            multipart: encryptedData.size > 5 * 1024 * 1024,
+            onUploadProgress: ({ percentage }) => {
+              setProgress(fileProgressBase + (80 / files.length) * (percentage / 100));
+            },
+          });
+
+          const completeResponse = await fetch("/api/upload/file", {
+            method: "PATCH",
+            headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({ fileId: metadata.fileId, pathname: uploadedBlob.pathname }),
+          });
+          const completion = await completeResponse.json() as { success?: boolean; error?: string };
+          if (!completeResponse.ok || !completion.success) {
+            throw new Error(completion.error || "The uploaded file could not be verified.");
+          }
+
+          uploadedCount += 1;
+          setProgress(10 + (80 * uploadedCount) / files.length);
+        }
+      } catch (uploadError) {
+        await fetch("/api/upload", {
+          method: "DELETE",
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ linkId }),
+        }).catch(() => undefined);
+        throw uploadError;
+      }
+
+      {
+        const data = { linkId };
         const linkDetail = `${window.location.origin}/${data.linkId}`;
         setShareLink(shouldEmbedInLink ? `${linkDetail}#${encryptionKey}` : linkDetail);
         
@@ -397,8 +475,6 @@ export default function Home() {
           setGeneratedPassword(encryptionKey);
         }
         setProgress(100);
-      } else {
-        throw new Error(data.error || "Upload failed. Please try again.");
       }
     } catch (err) {
       console.error(err);
@@ -512,7 +588,7 @@ export default function Home() {
             <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem", alignItems: "center" }}>
               <CheckCircle2 color="#10b981" size={64} style={{ marginBottom: "1rem" }} />
               
-              {isWebrtcConnecting ? (
+              {shareLink.includes("/p2p/") ? (
                 <>
                   <h3 style={{ fontSize: "1.5rem", fontWeight: "600" }}>Live P2P Transfer</h3>
                   <p style={{ color: "var(--text-secondary)" }}>{webrtcStatus}</p>
@@ -562,7 +638,7 @@ export default function Home() {
                 })}
               </div>
 
-              {previewItems.length > 0 && !isWebrtcConnecting && (
+              {previewItems.length > 0 && !shareLink.includes("/p2p/") && (
                 <div style={{ width: "100%", textAlign: "left", background: "rgba(0,0,0,0.2)", border: "1px solid var(--glass-border)", padding: "1rem", borderRadius: "var(--radius-sm)" }}>
                   <p style={{ fontSize: "0.9rem", color: "var(--text-secondary)", marginBottom: "0.6rem" }}>
                     File Preview
@@ -604,12 +680,12 @@ export default function Home() {
                   </div>
                 </div>
               )}
-              {previewItems.length === 0 && files.length > 0 && !isWebrtcConnecting && (
+              {previewItems.length === 0 && files.length > 0 && !shareLink.includes("/p2p/") && (
                 <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--text-secondary)" }}>
                   Preview is not available for this file type.
                 </p>
               )}
-              {previewItems.length > 0 && hasNonPreviewableFiles && !isWebrtcConnecting && (
+              {previewItems.length > 0 && hasNonPreviewableFiles && !shareLink.includes("/p2p/") && (
                 <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--text-secondary)" }}>
                   Some selected files do not support preview.
                 </p>
@@ -632,7 +708,7 @@ export default function Home() {
                 </div>
               )}
               
-              {uploading && isWebrtcConnecting && (
+              {uploading && shareLink.includes("/p2p/") && (
                 <div style={{ width: "100%", textAlign: "left" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.5rem" }}>
                     <span style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Transferring...</span>
@@ -683,15 +759,20 @@ export default function Home() {
                 </div>
               )}
 
-              {TURNSTILE_ENABLED && user && (
+              {passwordMode !== "webrtc" && TURNSTILE_ENABLED && user && TURNSTILE_SITE_KEY && (
                 <div style={{ display: "flex", justifyContent: "center", minHeight: "65px" }}>
                   <Turnstile
                     ref={turnstileRef}
-                    siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "0x4AAAAAAFrUwteEs64_zkZa"}
+                    siteKey={TURNSTILE_SITE_KEY}
                     onSuccess={setTurnstileToken}
                     onExpire={() => setTurnstileToken(null)}
                     onError={() => setTurnstileToken(null)}
                   />
+                </div>
+              )}
+              {passwordMode !== "webrtc" && TURNSTILE_ENABLED && user && !TURNSTILE_SITE_KEY && (
+                <div role="alert" style={{ color: "#ff4444", textAlign: "center", fontSize: "0.85rem" }}>
+                  Upload verification is not configured for this deployment.
                 </div>
               )}
 
@@ -712,7 +793,7 @@ export default function Home() {
                     <input type="radio" name="passMode" checked={passwordMode === "memorable"} onChange={() => setPasswordMode("memorable")} style={{ accentColor: "var(--accent-blue)" }} />
                     <div style={{ flex: 1 }}>
                       <p style={{ margin: 0, fontWeight: "600", fontSize: "0.95rem", color: passwordMode === "memorable" ? "var(--accent-blue)" : "inherit" }}>Memorable Passphrase</p>
-                      <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--text-secondary)" }}>E.g. "correct-horse-battery". Easy to share via text.</p>
+                      <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--text-secondary)" }}>Creates an eight-word phrase that is easier to share and harder to guess.</p>
                     </div>
                   </label>
 
@@ -736,12 +817,18 @@ export default function Home() {
                     <input type="radio" name="passMode" checked={passwordMode === "webrtc"} onChange={() => setPasswordMode("webrtc")} style={{ accentColor: "var(--accent-blue)" }} />
                     <div style={{ flex: 1 }}>
                       <p style={{ margin: 0, fontWeight: "600", fontSize: "0.95rem", color: passwordMode === "webrtc" ? "var(--accent-blue)" : "inherit" }}>Live P2P Transfer (WebRTC)</p>
-                      <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--text-secondary)" }}>Direct browser-to-browser transfer.</p>
+                      <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--text-secondary)" }}>One file up to 50 MB, sent directly while both browsers are open.</p>
                     </div>
                   </label>
 
                 </div>
               </div>
+
+              {passwordMode === "webrtc" && (
+                <p role="note" style={{ margin: 0, textAlign: "left", fontSize: "0.85rem", color: "var(--text-secondary)" }}>
+                  Live P2P uses an ephemeral link and WebRTC transport encryption. Passwords, aliases, burn-after-reading, Vault saving, and recipient sign-in controls apply to encrypted links only. Some networks block direct connections.
+                </p>
+              )}
 
               {passwordMode === "custom" && (
                 <div style={{ textAlign: "left" }}>
@@ -752,7 +839,7 @@ export default function Home() {
                       type="password" 
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Type a strong password" 
+                      placeholder="12+ chars with upper, lower, number, symbol"
                       className="input-field" 
                       style={{ paddingLeft: "3rem" }} 
                     />
@@ -760,6 +847,7 @@ export default function Home() {
                 </div>
               )}
               
+              {passwordMode !== "webrtc" && <>
               <div 
                 onClick={() => setSavePasswordToDevice(!savePasswordToDevice)}
                 style={{ 
@@ -844,7 +932,7 @@ export default function Home() {
                     <span style={{ fontWeight: "600", color: isOneTime ? "var(--accent-blue)" : "inherit" }}>Burn After Reading</span>
                   </div>
                   <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginTop: "0.25rem", marginBottom: 0 }}>
-                    File is automatically shredded after the first successful download.
+                    The link becomes unavailable after the first completed download; stored data is removed by scheduled cleanup.
                   </p>
                 </div>
                 
@@ -893,7 +981,7 @@ export default function Home() {
                     <span style={{ fontWeight: "600", color: allowSave ? "var(--accent-blue)" : "inherit" }}>Allow 'Save to Vault'</span>
                   </div>
                   <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginTop: "0.25rem", marginBottom: 0 }}>
-                    Let recipients save a copy of this transfer to their dashboard.
+                    Let recipients save a link to this transfer in their dashboard.
                   </p>
                 </div>
                 
@@ -968,6 +1056,7 @@ export default function Home() {
                   }} />
                 </div>
               </div>
+              </>}
 
               {uploading && (
                 <div style={{ width: "100%", height: "4px", background: "var(--glass-border)", borderRadius: "2px", overflow: "hidden" }}>
@@ -978,10 +1067,10 @@ export default function Home() {
               <button 
                 onClick={handleUpload} 
                 className="btn btn-primary" 
-                disabled={uploading || files.length === 0 || isLoadingAuth || !user}
+                disabled={uploading || isWebrtcConnecting || files.length === 0 || isLoadingAuth || !user || (passwordMode !== "webrtc" && TURNSTILE_ENABLED && (!TURNSTILE_SITE_KEY || !turnstileToken))}
                 style={{ width: "100%", padding: "1rem", fontSize: "1.1rem", opacity: (uploading || files.length === 0 || isLoadingAuth || !user) ? 0.5 : 1 }}
               >
-                {isLoadingAuth ? "Loading, please wait..." : !user ? "Log in to Upload" : uploading ? `Encrypting & Uploading ${Math.round(progress)}%` : "Encrypt & Upload"}
+                {isLoadingAuth ? "Loading, please wait..." : !user ? "Log in to Upload" : isWebrtcConnecting ? webrtcStatus || "Starting live transfer..." : uploading ? `Encrypting & Uploading ${Math.round(progress)}%` : passwordMode === "webrtc" ? "Start live transfer" : "Encrypt & Upload"}
               </button>
             </div>
           )}

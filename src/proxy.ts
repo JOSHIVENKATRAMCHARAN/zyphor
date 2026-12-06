@@ -8,7 +8,9 @@ const CSRF_PROTECTED_PREFIXES = [
   "/api/profile",
   "/api/webrtc",
   "/api/auth/register",
+  "/api/download",
 ];
+const SIGNED_SERVICE_PATHS = new Set(["/api/upload/blob", "/api/cron/cleanup"]);
 const middlewareRateLimits = new Map<string, number[]>();
 
 function clientIp(request: NextRequest): string {
@@ -60,10 +62,11 @@ function newCsrfToken(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const method = request.method.toUpperCase();
-  const shouldProtect = isCsrfProtectedPath(pathname) && !SAFE_METHODS.has(method);
+  const isSignedServicePath = SIGNED_SERVICE_PATHS.has(pathname);
+  const shouldProtect = isCsrfProtectedPath(pathname) && !SAFE_METHODS.has(method) && !isSignedServicePath;
   const isApiMutation = pathname.startsWith("/api/") && !SAFE_METHODS.has(method);
   const isNextAuthRoute = pathname.startsWith("/api/auth/") && pathname !== "/api/auth/register";
 
@@ -72,7 +75,7 @@ export function middleware(request: NextRequest) {
 
   // All state-changing first-party APIs must originate from this site. NextAuth
   // validates its own CSRF token, while application APIs also use the token below.
-  if (isApiMutation && !isNextAuthRoute && !hasValidSameOrigin(request)) {
+  if (isApiMutation && !isNextAuthRoute && !isSignedServicePath && !hasValidSameOrigin(request)) {
     return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
   }
 

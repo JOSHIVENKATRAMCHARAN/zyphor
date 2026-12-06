@@ -67,7 +67,7 @@ export default async function DashboardPage() {
 
   // Fetch user links with save count
   const linksRaw = await prisma.link.findMany({
-    where: { user_id: user.id },
+    where: { user_id: user.id, lifecycle_status: "ACTIVE" },
     orderBy: { created_at: 'desc' },
     include: {
       _count: {
@@ -86,7 +86,10 @@ export default async function DashboardPage() {
 
   // Fetch saved links
   const savedLinksRaw = await prisma.savedLink.findMany({
-    where: { user_id: user.id },
+    where: {
+      user_id: user.id,
+      link: { is: { lifecycle_status: "ACTIVE", expires_at: { gt: new Date() } } },
+    },
     orderBy: { saved_at: 'desc' },
     include: { link: true }
   }) as SavedLinkRow[];

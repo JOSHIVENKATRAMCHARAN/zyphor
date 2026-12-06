@@ -13,7 +13,15 @@ export const words = [
 export function generateMemorablePassphrase(wordCount = 3) {
   const phrase = [];
   for (let i = 0; i < wordCount; i++) {
-    const randomIndex = Math.floor(Math.random() * words.length);
+    const range = 0x1_0000_0000;
+    const max = Math.floor(range / words.length) * words.length;
+    const samples = new Uint32Array(1);
+    let value = max;
+    while (value >= max) {
+      crypto.getRandomValues(samples);
+      value = samples[0];
+    }
+    const randomIndex = value % words.length;
     phrase.push(words[randomIndex]);
   }
   return phrase.join('-');

@@ -141,7 +141,7 @@ export async function decryptWithRSA(privateKey: CryptoKey, encryptedData: Array
 export async function generateAESKey(): Promise<CryptoKey> {
   return window.crypto.subtle.generateKey(
     { name: "AES-GCM", length: 256 },
-    true,
+    false,
     ["encrypt", "decrypt"]
   );
 }
