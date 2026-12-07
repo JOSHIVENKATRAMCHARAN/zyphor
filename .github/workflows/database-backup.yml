@@ -25,9 +25,11 @@ jobs:
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Note missing backup credentials
+      - name: Fail if backup credentials are missing
         if: steps.config.outputs.ready != 'true'
-        run: echo "::warning::Set the DATABASE_URL and BACKUP_ENCRYPTION_KEY repository secrets to enable encrypted backups."
+        run: |
+          echo "::error::Set the DATABASE_URL and BACKUP_ENCRYPTION_KEY repository secrets to enable encrypted backups."
+          exit 1
       - uses: actions/checkout@v4
         if: steps.config.outputs.ready == 'true'
       - uses: actions/setup-node@v4
