@@ -63,6 +63,17 @@ Do not mark the baseline as applied if the existing schema differs. The reposito
 - Set a high-entropy `CRON_SECRET`; the daily `/api/cron/cleanup` route requires `Authorization: Bearer $CRON_SECRET`. The Hobby plan allows once-daily cron jobs, and Vercel schedules use UTC.
 - Run `npx prisma migrate deploy` after verifying the database baseline and before serving traffic.
 - Check `/api/health` after deployment. It verifies database reachability and reports `prisma-postgres` as the file storage provider.
+- File uploads reserve space against `FILE_STORAGE_QUOTA_BYTES` (default 1 GB). The dashboard also reports the current database's physical size against `DATABASE_STORAGE_QUOTA_BYTES` (default 2 GB for the observed Prisma Postgres Free plan). Both meters alert at 80%. Prisma plan capacity can be shared across databases in a workspace, so also monitor workspace usage in Prisma Console and lower the app limits if other databases use that capacity.
+- Stale `PENDING` uploads older than 24 hours are removed by the existing daily `/api/cron/cleanup` job. Deleting those file records also deletes their chunk rows.
+
+## Encrypted database backups
+
+The daily GitHub Actions workflow in `.github/workflows/database-backup.yml` creates a compressed custom-format `pg_dump`, encrypts it with AES-256-GCM, and stores the ciphertext as a private GitHub Actions artifact for 30 days. The schedule skips with a warning until these GitHub Actions repository secrets are configured:
+
+- `DATABASE_URL`: a direct (non-pooled) Prisma Postgres connection URL that permits `pg_dump`.
+- `BACKUP_ENCRYPTION_KEY`: 64 hex characters generated with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Store the same key in a separate secure password manager; do not commit it.
+
+Run `npm run backup:database` with PostgreSQL client tools installed and `ZYPHOR_BACKUP_DIR` set to a private local folder to create an encrypted backup. To test recovery, install `pg_restore`, create an empty scratch database whose name includes `scratch` or `restore`, set `RESTORE_TARGET_DATABASE_URL`, `RESTORE_CONFIRMATION=restore-to-scratch`, and the same key, then run `npm run restore:database -- <backup-file>`. The restore script refuses the source database and production-looking target names; it does not drop existing tables. Review restored table counts before treating a recovery test as complete.
 
 ## Validation
 

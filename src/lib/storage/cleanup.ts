@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 
 const SIGNAL_RETENTION_MS = 24 * 60 * 60 * 1000;
+const STALE_PENDING_UPLOAD_MS = 24 * 60 * 60 * 1000;
 
 export async function cleanupExpiredStorage(now = new Date(), limit = 100) {
   const expiredLinks = await prisma.link.findMany({
@@ -57,11 +58,34 @@ export async function cleanupExpiredStorage(now = new Date(), limit = 100) {
     where: { created_at: { lte: new Date(now.getTime() - SIGNAL_RETENTION_MS) } },
   });
 
+  const stalePendingCutoff = new Date(now.getTime() - STALE_PENDING_UPLOAD_MS);
+  const stalePendingFiles = await prisma.file.findMany({
+    where: {
+      storage_provider: "prisma-postgres",
+      storage_status: "PENDING",
+      created_at: { lte: stalePendingCutoff },
+    },
+    select: { id: true },
+    orderBy: { created_at: "asc" },
+    take: Math.min(Math.max(limit, 1) * 10, 500),
+  });
+  const deletedPendingFiles = stalePendingFiles.length === 0
+    ? 0
+    : (await prisma.file.deleteMany({
+        where: {
+          id: { in: stalePendingFiles.map(({ id }) => id) },
+          storage_provider: "prisma-postgres",
+          storage_status: "PENDING",
+          created_at: { lte: stalePendingCutoff },
+        },
+      })).count;
+
   return {
     deletedLinks,
     failedLinks,
     expiredReservations: expiredReservations.count,
     expiredRateLimits: expiredRateLimits.count,
     staleSignals: staleSignals.count,
+    deletedPendingFiles,
   };
 }

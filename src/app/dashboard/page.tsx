@@ -7,8 +7,18 @@ import LinkCard from "./LinkCard";
 import LogoutButton from "@/components/LogoutButton";
 import UserAvatar from "@/components/UserAvatar";
 import SiteFooter from "@/components/SiteFooter";
+import StorageUsageCard from "./StorageUsageCard";
 
 export const dynamic = "force-dynamic";
+
+async function loadDashboardQuery<T>(step: string, query: () => Promise<T>): Promise<T> {
+  try {
+    return await query();
+  } catch (error) {
+    console.error(`[dashboard] ${step} query failed`, error);
+    throw error;
+  }
+}
 
 type DashboardLinkBase = {
   id: string;
@@ -47,7 +57,7 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  const dbUser = await prisma.user.findUnique({
+  const dbUser = await loadDashboardQuery("profile", () => prisma.user.findUnique({
     where: { id: user.id },
     select: {
       id: true,
@@ -55,7 +65,7 @@ export default async function DashboardPage() {
       email: true,
       avatar: true,
     },
-  });
+  }));
 
   const profileUser = {
     id: dbUser?.id || user.id,
@@ -66,7 +76,7 @@ export default async function DashboardPage() {
   };
 
   // Fetch user links with save count
-  const linksRaw = await prisma.link.findMany({
+  const linksRaw = await loadDashboardQuery("shared transfers", () => prisma.link.findMany({
     where: { user_id: user.id, lifecycle_status: "ACTIVE" },
     orderBy: { created_at: 'desc' },
     include: {
@@ -74,7 +84,7 @@ export default async function DashboardPage() {
         select: { saved_by: true }
       }
     }
-  }) as DashboardLinkWithCount[];
+  })) as DashboardLinkWithCount[];
     
   const links: DashboardLink[] = linksRaw.map((link: DashboardLinkWithCount) => {
     const { _count, ...rest } = link;
@@ -85,14 +95,14 @@ export default async function DashboardPage() {
   });
 
   // Fetch saved links
-  const savedLinksRaw = await prisma.savedLink.findMany({
+  const savedLinksRaw = await loadDashboardQuery("saved transfers", () => prisma.savedLink.findMany({
     where: {
       user_id: user.id,
       link: { is: { lifecycle_status: "ACTIVE", expires_at: { gt: new Date() } } },
     },
     orderBy: { saved_at: 'desc' },
     include: { link: true }
-  }) as SavedLinkRow[];
+  })) as SavedLinkRow[];
   
   const savedLinks: SavedDashboardLink[] = savedLinksRaw.map((saved: SavedLinkRow) => ({
     ...saved.link,
@@ -157,6 +167,8 @@ export default async function DashboardPage() {
           <h2 style={{ fontSize: "1.5rem", fontWeight: "700" }}>Your Vault</h2>
           <Link href="/" className="btn btn-primary">+ New Transfer</Link>
         </div>
+
+        <StorageUsageCard />
 
         <section style={{ marginBottom: "4rem" }}>
           <h3 style={{ fontSize: "1.25rem", fontWeight: "600", marginBottom: "1rem", color: "var(--text-secondary)" }}>My Shared Files</h3>

@@ -12,10 +12,12 @@
     "build": "next build --webpack",
     "migrate:deploy": "prisma migrate deploy",
     "vercel-build": "node scripts/vercel-build.mjs",
+    "backup:database": "node scripts/backup-postgres.mjs",
+    "restore:database": "node scripts/restore-postgres.mjs",
     "postinstall": "prisma generate",
     "start": "next start",
     "lint": "eslint .",
-    "test": "tsc -p tsconfig.tests.json && node --test .test-dist/lib/__tests__/crypto.test.js .test-dist/lib/__tests__/download-policy.test.js .test-dist/lib/__tests__/password-policy.test.js .test-dist/lib/__tests__/secure-random.test.js .test-dist/lib/__tests__/webrtc-turn.test.js .test-dist/lib/storage/__tests__/validation.test.js"
+    "test": "tsc -p tsconfig.tests.json && node --test .test-dist/lib/__tests__/crypto.test.js .test-dist/lib/__tests__/download-policy.test.js .test-dist/lib/__tests__/password-policy.test.js .test-dist/lib/__tests__/secure-random.test.js .test-dist/lib/__tests__/webrtc-turn.test.js .test-dist/lib/storage/__tests__/validation.test.js .test-dist/lib/storage/__tests__/quota.test.js"
   },
   "dependencies": {
     "@marsidev/react-turnstile": "^1.4.2",

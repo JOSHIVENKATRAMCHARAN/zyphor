@@ -5,6 +5,11 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { getClientIp, isSameOrigin, isValidUuid, noStoreJson } from "@/lib/security";
 import { getExpectedUploadChunkBytes, getUploadChunkCount, UPLOAD_CHUNK_BYTES } from "@/lib/storage/chunking";
 import { isValidCiphertextSize, isValidEncryptionMetadata, isValidMimeType, MAX_FILES_PER_TRANSFER, sanitizeFilename } from "@/lib/storage/validation";
+import {
+  canReserveFileStorage,
+  getDatabaseStorageQuotaBytes,
+  getFileStorageQuotaBytes,
+} from "@/lib/storage/quota";
 
 export const runtime = "nodejs";
 
@@ -55,6 +60,35 @@ export async function POST(request: NextRequest) {
       const fileCount = await tx.file.count({ where: { link_id: linkId } });
       if (fileCount >= MAX_FILES_PER_TRANSFER) throw new Error("FILE_LIMIT");
 
+      // Serialize new reservations so concurrent uploads cannot all pass on the
+      // same remaining capacity. The query returns a boolean, not PostgreSQL void.
+      await tx.$queryRaw<{ locked: boolean }[]>`
+        SELECT pg_advisory_xact_lock(hashtext('zyphor-file-storage-quota')::bigint) IS NULL AS locked
+      `;
+      const fileUsage = await tx.file.aggregate({
+        where: {
+          storage_provider: "prisma-postgres",
+          storage_status: { in: ["PENDING", "AVAILABLE"] },
+        },
+        _sum: { size: true },
+      });
+      const reservedFileBytes = fileUsage._sum.size ?? 0;
+      const fileQuotaBytes = getFileStorageQuotaBytes();
+      const databaseQuotaBytes = getDatabaseStorageQuotaBytes();
+      const databaseSize = await tx.$queryRaw<{ bytes: bigint }[]>`
+        SELECT pg_database_size(current_database()) AS bytes
+      `;
+      const databaseBytes = Number(databaseSize[0]?.bytes ?? 0);
+      const projectedDatabaseBytes = databaseBytes + Math.ceil(size * 1.1);
+
+      if (
+        !canReserveFileStorage(reservedFileBytes, size, fileQuotaBytes) ||
+        projectedDatabaseBytes > databaseQuotaBytes ||
+        databaseBytes >= databaseQuotaBytes
+      ) {
+        throw new Error("STORAGE_QUOTA_EXCEEDED");
+      }
+
       return tx.file.create({
         data: {
           id: crypto.randomUUID(),
@@ -77,6 +111,9 @@ export async function POST(request: NextRequest) {
     }
     if (error instanceof Error && error.message === "FILE_LIMIT") {
       return noStoreJson({ error: "A transfer can contain at most 10 files." }, { status: 400 });
+    }
+    if (error instanceof Error && error.message === "STORAGE_QUOTA_EXCEEDED") {
+      return noStoreJson({ error: "Shared file storage is at its limit. Remove older transfers and try again." }, { status: 507 });
     }
     console.error("File metadata creation failed:", error);
     return noStoreJson({ error: "Unable to prepare the file upload." }, { status: 503 });

@@ -125,6 +125,7 @@ model File {
   data             Bytes?
   salt             String  @db.Text
   iv               String  @db.Text
+  created_at       DateTime @default(now())
 
   link                  Link                  @relation(fields: [link_id], references: [id], onDelete: Cascade)
   chunks                FileChunk[]
@@ -132,6 +133,7 @@ model File {
   download_reservations DownloadReservation[]
 
   @@map("files")
+  @@index([storage_provider, storage_status, created_at])
 }
 
 model FileChunk {

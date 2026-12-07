@@ -43,7 +43,12 @@ export async function checkRateLimit(identifier: string, action: string, limit: 
   try {
     return await prisma.$transaction(async (tx) => {
       const lockKey = `${safeAction}:${safeIdentifier}`;
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
+      // The lock function returns PostgreSQL's `void` type, which Prisma's
+      // driver adapter cannot deserialize as a query result. Return a bool
+      // instead while still holding the transaction-scoped lock.
+      await tx.$queryRaw<{ locked: boolean }[]>`
+        SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint) IS NULL AS locked
+      `;
 
       const now = new Date();
       const activeAttempts = await tx.rateLimit.count({
