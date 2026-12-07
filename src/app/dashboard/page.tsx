@@ -2,7 +2,7 @@ import { getUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { Globe, FileText, CheckSquare, Calendar, Video, Key } from "lucide-react";
+import { Globe, FileText, CheckSquare, Calendar, Video, Key, Code2 } from "lucide-react";
 import LinkCard from "./LinkCard";
 import LogoutButton from "@/components/LogoutButton";
 import UserAvatar from "@/components/UserAvatar";
@@ -159,6 +159,12 @@ export default async function DashboardPage() {
                 <Key size={32} color="#f1c40f" />
               </div>
               <span style={{ fontWeight: "600" }}>Device Keys</span>
+            </Link>
+            <Link href="/dashboard/api-keys" className="glass-panel" style={{ textDecoration: "none", color: "inherit", padding: "1.5rem", borderRadius: "var(--radius-lg)", display: "flex", flexDirection: "column", alignItems: "center", gap: "1rem", transition: "all 0.2s" }}>
+              <div style={{ background: "rgba(56, 189, 248, 0.1)", padding: "1rem", borderRadius: "50%" }}>
+                <Code2 size={32} color="#38bdf8" />
+              </div>
+              <span style={{ fontWeight: "600" }}>API Access</span>
             </Link>
           </div>
         </section>

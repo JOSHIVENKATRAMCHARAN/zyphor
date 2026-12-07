@@ -30,6 +30,7 @@ model User {
   download_logs         DownloadLog[]
   download_reservations DownloadReservation[]
   keys                  UserKey[]
+  api_keys              ApiKey[]
   sent_messages         Message[]             @relation("SentMessages")
   conversations_started Conversation[]        @relation("ConversationsStarted")
   conversations_joined  Conversation[]        @relation("ConversationsJoined")
@@ -114,17 +115,17 @@ model SavedLink {
 }
 
 model File {
-  id               String  @id @default(uuid())
+  id               String   @id @default(uuid())
   link_id          String
   original_name    String
   size             Int
-  storage_path     String  @default("") // Retained for legacy metadata; current files use PostgreSQL rows.
-  storage_url      String? @db.Text // Retained for legacy metadata; not used to serve current files.
-  storage_provider String  @default("prisma-postgres")
-  storage_status   String  @default("PENDING")
+  storage_path     String   @default("") // Retained for legacy metadata; current files use PostgreSQL rows.
+  storage_url      String?  @db.Text // Retained for legacy metadata; not used to serve current files.
+  storage_provider String   @default("prisma-postgres")
+  storage_status   String   @default("PENDING")
   data             Bytes?
-  salt             String  @db.Text
-  iv               String  @db.Text
+  salt             String   @db.Text
+  iv               String   @db.Text
   created_at       DateTime @default(now())
 
   link                  Link                  @relation(fields: [link_id], references: [id], onDelete: Cascade)
@@ -132,8 +133,8 @@ model File {
   download_logs         DownloadLog[]
   download_reservations DownloadReservation[]
 
-  @@map("files")
   @@index([storage_provider, storage_status, created_at])
+  @@map("files")
 }
 
 model FileChunk {
@@ -217,6 +218,24 @@ model UserKey {
 
   @@index([user_id])
   @@map("user_keys")
+}
+
+model ApiKey {
+  id           String    @id @default(uuid())
+  user_id      String
+  name         String
+  key_prefix   String
+  key_hash     String    @unique
+  scopes       String[]  @default(["transfers:read", "transfers:write"])
+  created_at   DateTime  @default(now())
+  last_used_at DateTime?
+  expires_at   DateTime?
+  revoked_at   DateTime?
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, revoked_at])
+  @@map("api_keys")
 }
 
 model Conversation {

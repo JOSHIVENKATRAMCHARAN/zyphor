@@ -4,13 +4,15 @@ const SIGNAL_RETENTION_MS = 24 * 60 * 60 * 1000;
 const STALE_PENDING_UPLOAD_MS = 24 * 60 * 60 * 1000;
 
 export async function cleanupExpiredStorage(now = new Date(), limit = 100) {
+  const stalePendingCutoff = new Date(now.getTime() - STALE_PENDING_UPLOAD_MS);
   const expiredLinks = await prisma.link.findMany({
     where: {
-      lifecycle_status: { in: ["ACTIVE", "EXPIRING", "BURNED"] },
+      lifecycle_status: { in: ["ACTIVE", "EXPIRING", "BURNED", "PENDING"] },
       OR: [
         { lifecycle_status: "EXPIRING" },
         { expires_at: { lte: now } },
         { burn_after_download: true, current_downloads: { gt: 0 } },
+        { lifecycle_status: "PENDING", created_at: { lte: stalePendingCutoff } },
       ],
       download_reservations: { none: { expires_at: { gt: now }, completed_at: null } },
     },
@@ -26,11 +28,12 @@ export async function cleanupExpiredStorage(now = new Date(), limit = 100) {
       const claimed = await prisma.link.updateMany({
         where: {
           id: link.id,
-          lifecycle_status: { in: ["ACTIVE", "EXPIRING", "BURNED"] },
+          lifecycle_status: { in: ["ACTIVE", "EXPIRING", "BURNED", "PENDING"] },
           OR: [
             { lifecycle_status: "EXPIRING" },
             { expires_at: { lte: now } },
             { burn_after_download: true, current_downloads: { gt: 0 } },
+            { lifecycle_status: "PENDING", created_at: { lte: stalePendingCutoff } },
           ],
           download_reservations: { none: { expires_at: { gt: now }, completed_at: null } },
         },
@@ -58,7 +61,6 @@ export async function cleanupExpiredStorage(now = new Date(), limit = 100) {
     where: { created_at: { lte: new Date(now.getTime() - SIGNAL_RETENTION_MS) } },
   });
 
-  const stalePendingCutoff = new Date(now.getTime() - STALE_PENDING_UPLOAD_MS);
   const stalePendingFiles = await prisma.file.findMany({
     where: {
       storage_provider: "prisma-postgres",

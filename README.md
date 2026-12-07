@@ -40,9 +40,15 @@ New uploads allow up to 10 files per transfer, 50 MiB per file, and a share life
 
 Existing files whose encrypted bytes are already in PostgreSQL remain readable. The storage migration marks those records as Prisma Postgres files without rewriting or deleting their bytes. Records that depended on Blob but have no retained PostgreSQL bytes are marked unavailable; restoring those requires recovering their source bytes first.
 
+## Developer API
+
+Signed-in users can create and revoke account-bound API keys at `/dashboard/api-keys`. Each key is displayed once, stored as a SHA-256 hash, supports read/write/delete scopes, expires by default after 90 days, and can be revoked immediately. Keep keys in a trusted server environment; browser or mobile bundles are public and must not contain them.
+
+The public transfer API at `/docs/api` creates transfers, accepts pre-encrypted AES-GCM file chunks, finalizes and lists transfers, and can delete a transfer. API clients must encrypt on their side using the app’s PBKDF2-SHA-512/AES-256-GCM format. The API never receives the password; append it to the returned share URL as a fragment only after upload completes. `examples/node-api-upload.mjs` is a runnable Node.js example that encrypts locally, uploads 3 MiB chunks, and prints a share link. The API uses the same 50 MiB-per-file, 10-file, and storage quota limits as the web uploader. Abandoned pending API transfers are removed after 24 hours by scheduled cleanup.
+
 ## Database migrations
 
-For a new database, `npx prisma migrate deploy` applies the initial schema and all additive storage and note encryption-metadata migrations.
+For a new database, `npx prisma migrate deploy` applies the initial schema and all additive migrations, including API-key storage.
 
 For an existing database with no Prisma migration history, first back it up and verify that its schema matches the committed pre-storage Prisma schema. Only after that verification, mark the initial baseline as applied and deploy the additive migration:
 
