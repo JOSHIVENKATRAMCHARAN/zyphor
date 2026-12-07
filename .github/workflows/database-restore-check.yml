@@ -1,0 +1,62 @@
+name: Verify encrypted database restore
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_run_id:
+        description: Run ID of a successful Encrypted database backup workflow
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  restore-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      RESTORE_TARGET_DATABASE_URL: ${{ secrets.RESTORE_TARGET_DATABASE_URL }}
+      RESTORE_CONFIRMATION: restore-to-scratch
+    steps:
+      - name: Validate restore configuration
+        shell: bash
+        env:
+          BACKUP_RUN_ID: ${{ inputs.backup_run_id }}
+        run: |
+          if [[ ! "$BACKUP_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::The backup run ID must contain digits only."
+            exit 1
+          fi
+          if [[ -z "$DATABASE_URL" || -z "$BACKUP_ENCRYPTION_KEY" || -z "$RESTORE_TARGET_DATABASE_URL" ]]; then
+            echo "::error::Set DATABASE_URL, BACKUP_ENCRYPTION_KEY, and RESTORE_TARGET_DATABASE_URL repository secrets."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install --yes postgresql-client
+      - name: Download encrypted backup artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: zyphor-database-backup-${{ inputs.backup_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.backup_run_id }}
+          path: ${{ runner.temp }}/zyphor-restore
+      - name: Restore into the isolated scratch database
+        env:
+          ZYPHOR_RESTORE_DIR: ${{ runner.temp }}/zyphor-restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          backup_file="$(find "$ZYPHOR_RESTORE_DIR" -maxdepth 2 -type f -name '*.dump.zyp' -print -quit)"
+          if [[ -z "$backup_file" ]]; then
+            echo "::error::The selected workflow run has no encrypted database backup artifact."
+            exit 1
+          fi
+          node scripts/restore-postgres.mjs "$backup_file"

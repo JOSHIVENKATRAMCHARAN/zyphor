@@ -68,12 +68,14 @@ Do not mark the baseline as applied if the existing schema differs. The reposito
 
 ## Encrypted database backups
 
-The daily GitHub Actions workflow in `.github/workflows/database-backup.yml` creates a compressed custom-format `pg_dump`, encrypts it with AES-256-GCM, and stores the ciphertext as a private GitHub Actions artifact for 30 days. The schedule skips with a warning until these GitHub Actions repository secrets are configured:
+The daily GitHub Actions workflow in `.github/workflows/database-backup.yml` creates a compressed custom-format `pg_dump`, encrypts it with AES-256-GCM, and stores the ciphertext as a private GitHub Actions artifact for 30 days. It fails clearly until these GitHub Actions repository secrets are configured:
 
 - `DATABASE_URL`: a direct (non-pooled) Prisma Postgres connection URL that permits `pg_dump`.
 - `BACKUP_ENCRYPTION_KEY`: 64 hex characters generated with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Store the same key in a separate secure password manager; do not commit it.
 
-Run `npm run backup:database` with PostgreSQL client tools installed and `ZYPHOR_BACKUP_DIR` set to a private local folder to create an encrypted backup. To test recovery, install `pg_restore`, create an empty scratch database whose name includes `scratch` or `restore`, set `RESTORE_TARGET_DATABASE_URL`, `RESTORE_CONFIRMATION=restore-to-scratch`, and the same key, then run `npm run restore:database -- <backup-file>`. The restore script refuses the source database and production-looking target names; it does not drop existing tables. Review restored table counts before treating a recovery test as complete.
+To verify recovery in GitHub Actions, also add `RESTORE_TARGET_DATABASE_URL` for a separate, empty scratch database whose name includes `scratch` or `restore`. From Actions, run **Verify encrypted database restore** with the run ID of a successful backup. The restore script refuses the source database and production-looking target names; it does not drop existing tables. Review restored table counts before treating a recovery test as complete. The workflow receives the database URLs and encryption key, so use a dedicated scratch database and review repository Actions access.
+
+For a local recovery test, install `pg_restore`, set `DATABASE_URL`, `RESTORE_TARGET_DATABASE_URL`, `RESTORE_CONFIRMATION=restore-to-scratch`, and the same key, then run `npm run restore:database -- <backup-file>`.
 
 ## Validation
 
