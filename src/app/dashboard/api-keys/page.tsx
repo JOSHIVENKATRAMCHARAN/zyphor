@@ -37,7 +37,7 @@ export default async function ApiKeysPage() {
         </p>
         <ApiKeyManager initialKeys={apiKeys.map((key) => ({ ...key, created_at: key.created_at.toISOString(), last_used_at: key.last_used_at?.toISOString() ?? null, expires_at: key.expires_at?.toISOString() ?? null, revoked_at: key.revoked_at?.toISOString() ?? null }))} />
         <p style={{ color: "var(--text-secondary)", marginTop: "1.5rem" }}>
-          Read the <Link href="/docs/api" style={{ color: "var(--accent-blue)" }}>API guide</Link> for endpoints and a client-side encryption example. Never put an API key in browser JavaScript or a public repository.
+          Read the <Link href="/docs/api" style={{ color: "var(--accent-blue)" }}>API guide</Link>, open <Link href="/docs/api/swagger" style={{ color: "var(--accent-blue)" }}>Swagger UI</Link>, or view <Link href="/api-status" style={{ color: "var(--accent-blue)" }}>live API status</Link>. Never put an API key in browser JavaScript or a public repository.
         </p>
       </div>
     </main>

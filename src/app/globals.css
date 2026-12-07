@@ -122,6 +122,30 @@ body {
   box-shadow: 0 10px 40px -10px rgba(59, 130, 246, 0.2);
 }
 
+.swagger-shell {
+  overflow: hidden;
+  padding: clamp(.5rem, 2vw, 1.5rem);
+  border-radius: var(--radius-md);
+  background: #fff;
+  color: #3b4151;
+}
+
+.swagger-shell .swagger-ui {
+  color: #3b4151;
+}
+
+.swagger-shell .swagger-ui .topbar {
+  display: none;
+}
+
+.status-spin {
+  animation: status-spin 1s linear infinite;
+}
+
+@keyframes status-spin {
+  to { transform: rotate(360deg); }
+}
+
 /* Responsive Layout Helper Classes */
 .main-header {
   padding: 1.5rem 2rem;

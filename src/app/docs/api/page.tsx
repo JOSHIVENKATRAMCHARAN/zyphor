@@ -5,9 +5,13 @@ const blockStyle = { overflowX: "auto" as const, padding: "1rem", borderRadius: 
 export default function ApiDocsPage() {
   return (
     <main style={{ minHeight: "100vh", maxWidth: 980, margin: "0 auto", padding: "clamp(1rem, 4vw, 3rem)", color: "var(--text-primary)" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", gap: "1rem", alignItems: "center", marginBottom: "2rem" }}>
+      <header style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "1rem", alignItems: "center", marginBottom: "2rem" }}>
         <Link href="/" style={{ color: "inherit", textDecoration: "none", fontWeight: 700 }}>Zyphor API</Link>
-        <Link href="/dashboard/api-keys" className="btn btn-primary">Manage API keys</Link>
+        <nav aria-label="API tools" style={{ display: "flex", flexWrap: "wrap", gap: ".6rem" }}>
+          <Link href="/api-status" className="btn btn-secondary">Live API status</Link>
+          <Link href="/docs/api/swagger" className="btn btn-secondary">Swagger UI</Link>
+          <Link href="/dashboard/api-keys" className="btn btn-primary">Manage API keys</Link>
+        </nav>
       </header>
       <article className="glass-panel" style={{ padding: "clamp(1.25rem, 4vw, 2.5rem)", borderRadius: "var(--radius-lg)" }}>
         <h1 className="title-gradient" style={{ fontSize: "2.5rem", marginTop: 0 }}>Transfers API</h1>
