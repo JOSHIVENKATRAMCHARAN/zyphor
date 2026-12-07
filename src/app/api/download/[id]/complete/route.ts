@@ -3,7 +3,6 @@ import { getUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getClientIp, isSameOrigin, isValidLinkId, isValidUuid, noStoreJson } from "@/lib/security";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { createStorageProvider } from "@/lib/storage/provider";
 
 export const runtime = "nodejs";
 
@@ -77,21 +76,19 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
 
     if (completion.burnAfterDownload && !completion.alreadyCompleted) {
       try {
-        const link = await prisma.link.findUnique({
-          where: { id: linkId },
-          select: { files: { select: { storage_provider: true, storage_path: true } } },
+        await prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`
+            DELETE FROM "file_chunks"
+            WHERE "file_id" IN (SELECT "id" FROM "files" WHERE "link_id" = ${linkId})
+          `;
+          await tx.file.updateMany({
+            where: { link_id: linkId },
+            data: { data: null, storage_status: "SHREDDED" },
+          });
         });
-        if (link) {
-          const storage = createStorageProvider();
-          for (const file of link.files) {
-            if (file.storage_provider === "vercel-blob" && file.storage_path.startsWith("uploads/")) {
-              await storage.delete(file.storage_path);
-            }
-          }
-        }
       } catch (cleanupError) {
         // The consumed link is already closed by its counter. Scheduled cleanup
-        // retries blob deletion without making a successful browser download fail.
+        // removes the remaining Postgres rows after any active reservation expires.
         console.error("Burn-after-download cleanup will be retried:", cleanupError);
       }
     }

@@ -10,17 +10,18 @@
     "dev:turbo": "next dev",
     "prebuild": "prisma generate",
     "build": "next build --webpack",
+    "migrate:deploy": "prisma migrate deploy",
+    "vercel-build": "node scripts/vercel-build.mjs",
     "postinstall": "prisma generate",
     "start": "next start",
     "lint": "eslint .",
-    "test": "tsc -p tsconfig.tests.json && node --test .test-dist/lib/__tests__/crypto.test.js .test-dist/lib/__tests__/download-policy.test.js .test-dist/lib/__tests__/password-policy.test.js .test-dist/lib/__tests__/secure-random.test.js .test-dist/lib/__tests__/webrtc-turn.test.js .test-dist/lib/storage/__tests__/validation.test.js",
-    "migrate:legacy-files": "node scripts/migrate-legacy-files-to-blob.mjs"
+    "test": "tsc -p tsconfig.tests.json && node --test .test-dist/lib/__tests__/crypto.test.js .test-dist/lib/__tests__/download-policy.test.js .test-dist/lib/__tests__/password-policy.test.js .test-dist/lib/__tests__/secure-random.test.js .test-dist/lib/__tests__/webrtc-turn.test.js .test-dist/lib/storage/__tests__/validation.test.js"
   },
   "dependencies": {
     "@marsidev/react-turnstile": "^1.4.2",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
-    "@vercel/blob": "^2.9.0",
+    "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.0.0",
     "framer-motion": "^12.42.2",
     "lucide-react": "^0.412.0",

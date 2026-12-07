@@ -4,8 +4,7 @@ import { prisma } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getClientIp, isValidLinkId, isValidUuid, noStoreJson } from "@/lib/security";
 import { databaseUnavailableMessage, isPrismaDatabaseConnectivityError } from "@/lib/prisma-errors";
-import { createStorageProvider } from "@/lib/storage/provider";
-import { getLegacyPostgresObject } from "@/lib/storage/legacy-postgres";
+import { getPostgresFileStream } from "@/lib/storage/postgres";
 import { getDownloadDenial } from "@/lib/download-policy";
 
 export const runtime = "nodejs";
@@ -81,21 +80,16 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
 
     const file = await prisma.file.findFirst({
       where: { id: fileId, link_id: linkId },
-      select: { id: true, size: true, original_name: true, storage_path: true, storage_provider: true, storage_status: true },
+      select: { id: true, size: true, original_name: true, storage_provider: true, storage_status: true },
     });
     if (!file) return noStoreJson({ error: "File not found in link" }, { status: 404 });
 
     let body: ReadableStream<Uint8Array> | null = null;
-    let contentLength = file.size;
-    if (file.storage_provider === "vercel-blob" && file.storage_status === "AVAILABLE") {
-      const object = await createStorageProvider().get(file.storage_path);
-      if (!object) return noStoreJson({ error: "File not found in storage" }, { status: 404 });
-      body = object.body;
-      contentLength = object.contentLength ?? file.size;
-    } else if (file.storage_provider === "postgres-legacy" && file.storage_status === "LEGACY") {
-      const response = await getLegacyPostgresObject(file.id);
-      body = response.body;
-      contentLength = Number(response.headers.get("content-length")) || file.size;
+    if (
+      (file.storage_provider === "prisma-postgres" && file.storage_status === "AVAILABLE") ||
+      (file.storage_provider === "postgres-legacy" && file.storage_status === "LEGACY")
+    ) {
+      body = await getPostgresFileStream(file.id, file.size);
     }
 
     if (!body) return noStoreJson({ error: "File storage is unavailable." }, { status: 503 });
@@ -104,7 +98,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
       headers: {
         "Content-Type": "application/octet-stream",
         "Content-Disposition": `attachment; filename*=UTF-8''${encodedFilename}`,
-        "Content-Length": contentLength.toString(),
+        "Content-Length": file.size.toString(),
         "Cache-Control": "private, no-store, max-age=0",
         "Pragma": "no-cache",
         "X-Content-Type-Options": "nosniff",

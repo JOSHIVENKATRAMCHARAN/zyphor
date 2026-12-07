@@ -10,7 +10,7 @@ const CSRF_PROTECTED_PREFIXES = [
   "/api/auth/register",
   "/api/download",
 ];
-const SIGNED_SERVICE_PATHS = new Set(["/api/upload/blob", "/api/cron/cleanup"]);
+const SIGNED_SERVICE_PATHS = new Set(["/api/cron/cleanup"]);
 const middlewareRateLimits = new Map<string, number[]>();
 
 function clientIp(request: NextRequest): string {
@@ -92,7 +92,8 @@ export function proxy(request: NextRequest) {
   if (pathname.startsWith("/api/") && !isNextAuthRoute) {
     const isWebrtcPoll = pathname === "/api/webrtc/signal" && method === "GET";
     const isPublicTransfer = pathname.startsWith("/api/download/");
-    const limit = isWebrtcPoll ? 1500 : isPublicTransfer ? 600 : SAFE_METHODS.has(method) ? 300 : 120;
+    const isFileChunkUpload = pathname === "/api/upload/file" && method === "PUT";
+    const limit = isWebrtcPoll ? 1500 : isFileChunkUpload ? 400 : isPublicTransfer ? 600 : SAFE_METHODS.has(method) ? 300 : 120;
     const key = `${clientIp(request)}:${method}:${pathname}`;
     if (isRateLimited(key, limit, 5 * 60_000)) {
       return NextResponse.json(

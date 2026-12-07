@@ -1,7 +1,6 @@
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_FILES_PER_TRANSFER = 10;
 export const MAX_DOWNLOADS = 1000;
-export const BLOB_PREFIX = "uploads/";
 
 export function sanitizeFilename(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -34,8 +33,4 @@ export function isValidEncryptionMetadata(salt: unknown, iv: unknown): boolean {
 
 export function isValidMimeType(value: unknown): value is string {
   return typeof value === "string" && value.length <= 127 && /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(value);
-}
-
-export function getBlobPath(linkId: string, fileId: string): string {
-  return `${BLOB_PREFIX}${linkId}/${fileId}.enc`;
 }

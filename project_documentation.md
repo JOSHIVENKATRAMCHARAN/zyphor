@@ -2,11 +2,11 @@
 
 **Version:** 5.21.33  
 **Organization:** J Industries
-**Status reviewed:** 6 December 2026
+**Status reviewed:** 7 December 2026
 
 ## Architecture
 
-Zyphor is a Next.js App Router application using TypeScript, Node.js 24, Prisma 7, and PostgreSQL. Authentication combines NextAuth JWT sessions, Supabase Auth for email/password, and Google/GitHub OAuth. New Zyphor Files uploads use private Vercel Blob. The browser encrypts files with Web Crypto AES-256-GCM and PBKDF2-SHA-512; the server stores file metadata and authorization state. A temporary read-only PostgreSQL BYTEA bridge remains for existing shares until the operator migrates and verifies them.
+Zyphor is a Next.js App Router application using TypeScript, Node.js 24, Prisma 7, and Prisma Postgres. Authentication combines NextAuth JWT sessions, Supabase Auth for email/password, and Google/GitHub OAuth. Zyphor Files encrypts files in the browser with Web Crypto AES-256-GCM and PBKDF2-SHA-512, then uploads ciphertext to PostgreSQL in 3 MiB chunks. The database stores file metadata and encrypted bytes; downloads stream those chunks through authorized application routes. Older full-file PostgreSQL `BYTEA` records remain readable.
 
 The application includes database-backed CRUD/signaling routes for several other modules, but the presence of a route or screen does not mean its complete user journey has been verified. See the matrix below.
 
@@ -15,8 +15,7 @@ The application includes database-backed CRUD/signaling routes for several other
 | Module | Current implementation | Assessment |
 |---|---|---|
 | Authentication | Registration and credential login call Supabase Auth; NextAuth creates JWT sessions and Google/GitHub OAuth identities. | Partial. No password reset or email verification UI; no live provider integration test. The former broad redirect allowlist was removed. |
-| Zyphor Files | Browser encryption, signed private Blob uploads, metadata rows, authorized streaming downloads, reservations, share settings, cleanup, and usage endpoint. | Main product path implemented in code. Unit tests cover crypto and pure policy only; live Blob/DB migration and browser flow are unverified. Legacy PostgreSQL reads remain transitional. |
-| Vercel Blob | Provider abstraction, private reads, scoped upload tokens, error retry handling, metadata sync, cleanup pagination, and resumable legacy copy script. | Implemented but not live-tested. Requires a private store, OIDC or token, and callback verification configuration. |
+| Zyphor Files | Browser encryption, chunked Prisma Postgres storage, metadata rows, authorized streaming downloads, reservations, share settings, cleanup, and usage endpoint. | Main product path implemented in code. Database-backed chunk upload/download and production migration have not been integration-tested. Existing full-file PostgreSQL `BYTEA` records remain readable. |
 | WebRTC transfer | P2P UI, database signaling, and server-issued Coturn REST-auth credentials are implemented. | Partial. Requires `TURN_URLS` and `TURN_SHARED_SECRET` for relay fallback; no two-browser test was run. |
 | Direct/group chat | Direct-message UI encrypts message content for both registered participant keys; private identity keys are saved as non-extractable CryptoKeys in IndexedDB. | Direct messaging is implemented in code but not browser-tested. Public-key fingerprint verification, key transparency, multi-device recovery, real-time delivery, and full group-chat behavior are not implemented or verified. |
 | Calls | Call and signaling APIs plus a call UI exist; camera/microphone permissions now allow same-origin use. | Partial. No live media call, reconnect, or TURN test. |
@@ -30,15 +29,15 @@ The application includes database-backed CRUD/signaling routes for several other
 
 - Files are encrypted in the browser with AES-256-GCM; a per-file salt and IV are generated with Web Crypto.
 - Password-derived AES keys use PBKDF2-SHA-512 with 100,000 iterations. The key is not sent to the upload API; the link secret is carried client-side.
-- The server validates ciphertext size, MIME syntax, filename, salt/IV lengths, authenticated ownership, and Blob path/size on completion.
+- The server validates ciphertext size, MIME syntax, filename, salt/IV lengths, authenticated ownership, chunk indexes, and exact chunk sizes on completion.
 - Download reservations serialize on the parent link row, so one active reservation consumes the last available slot while a client downloads. Completion is counted after the browser reports that the ciphertext was downloaded and decrypted; a browser can still abandon a transfer, in which case the reservation expires after five minutes.
-- Burned and expired links become unavailable immediately and the scheduled job removes storage objects later. Blob objects also have a 366-day TTL on newly uploaded files; link expiry is capped at one year from creation so an owner cannot extend a link beyond its Blob retention.
+- Burned links have their encrypted bytes shredded after a successful download. Expired links and their chunk rows are removed by the daily cleanup job; link expiry is capped at one year from creation.
 
 ## Development and deployment
 
 Follow [README.md](./README.md) for setup, environment variables, migration/baselining, Vercel, and Docker instructions. Prisma migrations are the schema deployment mechanism. The baseline migration was generated from the committed pre-storage Prisma schema; existing production databases must be backed up and compared to that baseline before marking it applied. No production migration was applied during this audit.
 
-The cleanup Cron is configured daily at 00:00 UTC and requires `CRON_SECRET`, matching the Vercel Hobby plan's once-daily limit. The `/api/health` endpoint checks database reachability and Blob configuration only; it does not probe Blob reads or writes.
+The cleanup Cron is configured daily at 00:00 UTC and requires `CRON_SECRET`, matching the Vercel Hobby plan's once-daily limit. The `/api/health` endpoint checks database reachability and reports Prisma Postgres as the file storage provider.
 
 ## Security notes
 

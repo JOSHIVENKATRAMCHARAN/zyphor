@@ -1,8 +1,10 @@
-# Zyphor 5.21.33 — System Audit and Production Readiness
+# Zyphor 5.21.33 — Historical System Audit and Production Readiness
 
 **Assessment date:** 6 December 2026
 **Result:** **NOT READY for production**
 **Scope:** Repository inspection and code changes in this workspace. No production database, Vercel project, Blob store, OAuth credentials, or two-browser test environment was available.
+
+> **Storage update (7 December 2026):** This report records the 6 December architecture and includes Blob-specific implementation notes and deployment actions that are no longer current. Zyphor Files now stores browser-encrypted file ciphertext in Prisma Postgres using 3 MiB chunks; the active Blob adapter, route, package, and migration script have been removed. Existing PostgreSQL `BYTEA` files remain readable. Blob-only records without retained database bytes are marked unavailable by the new migration. Use [README.md](./README.md) and [project_documentation.md](./project_documentation.md) for current setup and architecture; do not follow the historical Blob setup steps below.
 
 ## Executive summary
 

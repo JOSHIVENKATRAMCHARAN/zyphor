@@ -42,7 +42,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
           id: fileId,
           link_id: linkId,
           OR: [
-            { storage_provider: "vercel-blob", storage_status: "AVAILABLE" },
+            { storage_provider: "prisma-postgres", storage_status: "AVAILABLE" },
             { storage_provider: "postgres-legacy", storage_status: "LEGACY" },
           ],
         },

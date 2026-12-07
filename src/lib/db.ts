@@ -1,47 +1,8 @@
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
-import fs from "fs";
-import path from "path";
+import { loadEnvConfig } from "@next/env";
 
-const DB_ENV_KEYS = [
-  "DATABASE_URL",
-  "STORAGE_DATABASE_URL_POOLED",
-  "STORAGE_DATABASE_URL",
-  "STORAGE_PRISMA_DATABASE_URL",
-  "STORAGE_POSTGRES_URL",
-  "POSTGRES_URL",
-];
-
-function readDatabaseUrlFromDotEnv(): string | null {
-  if (process.env.NODE_ENV === "production") return null;
-
-  try {
-    const envPath = path.join(process.cwd(), ".env");
-    if (!fs.existsSync(envPath)) return null;
-
-    const envContent = fs.readFileSync(envPath, "utf8");
-    const parsed: Record<string, string> = {};
-    for (const line of envContent.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-
-      const idx = trimmed.indexOf("=");
-      if (idx === -1) continue;
-
-      const key = trimmed.slice(0, idx).trim();
-      const rawValue = trimmed.slice(idx + 1).trim();
-      parsed[key] = rawValue.replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1").trim();
-    }
-
-    for (const key of DB_ENV_KEYS) {
-      if (parsed[key]) return parsed[key];
-    }
-  } catch {
-    // Ignore and fall back to process env
-  }
-
-  return null;
-}
+loadEnvConfig(process.cwd(), process.env.NODE_ENV !== "production");
 
 function getSafeTarget(value: string): string {
   try {
@@ -53,29 +14,14 @@ function getSafeTarget(value: string): string {
 }
 
 function getConnectionString(): string {
-  let envValue = "";
-  for (const key of DB_ENV_KEYS) {
-    if (process.env[key]?.trim()) {
-      envValue = process.env[key]!.trim();
-      break;
-    }
-  }
-
-  const dotEnvValue = readDatabaseUrlFromDotEnv() || "";
-  const value = dotEnvValue || envValue;
+  const value = process.env.DATABASE_URL?.trim() || "";
 
   if (!value) {
     throw new Error("DATABASE_URL is not set.");
   }
 
-  if (dotEnvValue && envValue && dotEnvValue !== envValue) {
-    console.warn(
-      `[db] DATABASE_URL mismatch detected. Using .env target=${getSafeTarget(dotEnvValue)} instead of process env target=${getSafeTarget(envValue)}.`
-    );
-  }
-
-  if (value.includes("db.your-project-ref.supabase.co")) {
-    throw new Error("DATABASE_URL is still a placeholder. Replace it with your real Supabase or Prisma Postgres connection string.");
+  if (value.includes("your-prisma-postgres-host") || value.includes("db.your-project-ref.supabase.co")) {
+    throw new Error("DATABASE_URL is still a placeholder. Set it to the Prisma Postgres connection string from your Vercel project.");
   }
 
   return value;
@@ -168,10 +114,7 @@ export function getPrismaClient(): PrismaClient {
   globalForPrisma.prisma = cachedPrisma;
 
   if (process.env.NODE_ENV !== "production" && !globalForPrisma.prismaHostLogged) {
-    const dotEnvValue = readDatabaseUrlFromDotEnv() || "";
-    const envValue = process.env.DATABASE_URL?.trim() || "";
-    const chosen = dotEnvValue || envValue;
-    console.warn(`[db] Active Prisma target=${getSafeTarget(chosen)} source=${dotEnvValue ? ".env" : "process.env"}`);
+    console.warn(`[db] Active Prisma target=${getSafeTarget(process.env.DATABASE_URL || "")}`);
     globalForPrisma.prismaHostLogged = true;
   }
 

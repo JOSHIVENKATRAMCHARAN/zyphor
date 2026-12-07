@@ -5,7 +5,6 @@ import { prisma } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getClientIp, isSameOrigin, isValidLinkId, noStoreJson } from "@/lib/security";
 import { verifyTurnstile } from "@/lib/turnstile";
-import { assertBlobUploadConfigured } from "@/lib/storage/vercel-blob";
 import { MAX_DOWNLOADS } from "@/lib/storage/validation";
 
 export const runtime = "nodejs";
@@ -43,9 +42,6 @@ export async function POST(request: NextRequest) {
     if (customLinkId && !isValidLinkId(customLinkId)) {
       return noStoreJson({ success: false, error: "Custom link can only contain letters, numbers, and hyphens." }, { status: 400 });
     }
-
-    // Fail before creating metadata if the private storage provider is missing.
-    assertBlobUploadConfigured();
 
     const linkId = customLinkId || crypto.randomBytes(12).toString("hex");
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -92,21 +88,13 @@ export async function DELETE(request: NextRequest) {
         id: true,
         user_id: true,
         created_at: true,
-        files: { select: { storage_provider: true, storage_path: true } },
       },
     });
-    if (!link || link.user_id !== user.id || Date.now() - link.created_at.getTime() > 30 * 60 * 1000 || link.files.some((file) => file.storage_provider !== "vercel-blob")) {
+    if (!link || link.user_id !== user.id || Date.now() - link.created_at.getTime() > 30 * 60 * 1000) {
       return noStoreJson({ error: "Forbidden" }, { status: 403 });
     }
 
     await prisma.link.updateMany({ where: { id: linkId, user_id: user.id }, data: { lifecycle_status: "EXPIRING" } });
-    const { createStorageProvider } = await import("@/lib/storage/provider");
-    const storage = createStorageProvider();
-    for (const file of link.files) {
-      if (file.storage_provider === "vercel-blob" && file.storage_path.startsWith("uploads/")) {
-        await storage.delete(file.storage_path);
-      }
-    }
     await prisma.link.delete({ where: { id: linkId } });
     return noStoreJson({ success: true });
   } catch (error) {

@@ -4,7 +4,6 @@ import { prisma } from '@/lib/db';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getClientIp, isSameOrigin, isValidLinkId } from '@/lib/security';
 import { isPrismaDatabaseConnectivityError } from '@/lib/prisma-errors';
-import { createStorageProvider } from '@/lib/storage/provider';
 
 export async function POST(request: NextRequest) {
   const contentType = request.headers.get('content-type') || '';
@@ -53,7 +52,6 @@ export async function POST(request: NextRequest) {
       select: {
         id: true,
         user_id: true,
-        files: { select: { storage_provider: true, storage_path: true } },
       },
     });
     
@@ -63,21 +61,7 @@ export async function POST(request: NextRequest) {
 
     await prisma.link.updateMany({ where: { id: linkId, user_id: user.id }, data: { lifecycle_status: 'EXPIRING' } });
 
-    // Private Blob objects are deleted before their metadata. Legacy Postgres
-    // bytes are removed by the existing cascading delete.
-    const storage = createStorageProvider();
-    for (const file of link.files) {
-      try {
-        if (file.storage_provider === 'vercel-blob' && file.storage_path.startsWith('uploads/')) {
-          await storage.delete(file.storage_path);
-        }
-      } catch (err) {
-        console.error('Failed to delete private Blob object:', err);
-        return respond(503, { error: 'Failed to delete one or more stored files.' });
-      }
-    }
-
-    // Delete link (Cascading delete will remove files and savedLinks)
+    // Cascading deletes remove file metadata and its PostgreSQL chunks.
     await prisma.link.delete({
       where: { id: linkId }
     });

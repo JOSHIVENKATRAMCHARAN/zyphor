@@ -23,8 +23,8 @@ npx prisma migrate deploy
 
 4. If the existing schema differs, stop and prepare a database-specific reconciliation migration. Do not mark the baseline applied and do not use `prisma db push` on production.
 
-No production database was available to compare or migrate during this audit. The migration leaves `files.data` intact; the Blob copy script updates provider metadata only after uploading and checking an object. It intentionally does not purge original bytes.
+No production database was available to compare or migrate during the 6 December audit. The current storage migration creates `file_chunks` in PostgreSQL, keeps existing `files.data` bytes intact, and marks records that relied on external Blob bytes without a retained database copy as unavailable. There is no active Blob copy process. Apply migrations only after reviewing the target database baseline and taking a restorable backup.
 
 ## Supabase Auth
 
-`SUPABASE_URL` and `SUPABASE_ANON_KEY` remain for email/password authentication. Supabase Storage is no longer the active file provider. Do not put a Supabase service-role key in this repo or in a `NEXT_PUBLIC_` variable.
+`SUPABASE_URL` and `SUPABASE_ANON_KEY` remain for email/password authentication. Supabase Storage is not used for file transfers. File ciphertext is stored in the PostgreSQL database configured by `DATABASE_URL` (Prisma Postgres in the Vercel deployment). Do not put a Supabase service-role key in this repo or in a `NEXT_PUBLIC_` variable.

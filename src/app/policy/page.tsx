@@ -15,6 +15,14 @@ export default function PolicyPage() {
           <h2 style={{ fontSize: "1.05rem", marginBottom: "0.4rem" }}>1. Information We Process</h2>
           <p style={{ color: "var(--text-secondary)" }}>
             We process account data, transfer metadata, and security logs required to operate secure file sharing.
+            We also use Vercel Web Analytics for aggregate page-view and visit trends. It may process page URLs,
+            referrers, approximate region, and browser or device details. Transfer links, P2P and call sessions,
+            private note and task IDs, query strings, and URL fragments are excluded from analytics events. Vercel says
+            Web Analytics does not use cookies and its visitor hash expires after 24 hours. See{" "}
+            <a href="https://vercel.com/docs/analytics/privacy-policy" target="_blank" rel="noreferrer">
+              Vercel's privacy details
+            </a>
+            .
           </p>
         </article>
 
@@ -22,7 +30,7 @@ export default function PolicyPage() {
           <h2 style={{ fontSize: "1.05rem", marginBottom: "0.4rem" }}>2. Cookies</h2>
           <p style={{ color: "var(--text-secondary)" }}>
             We use essential cookies for authentication, session continuity, and platform security. The cookie consent
-            banner appears on first visit and acceptance is remembered.
+            banner appears on first visit and acceptance is remembered. Vercel Web Analytics does not use cookies.
           </p>
         </article>
 

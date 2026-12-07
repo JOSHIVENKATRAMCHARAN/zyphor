@@ -8,6 +8,7 @@ export const metadata: Metadata = {
 
 import { Providers } from "./providers";
 import CookieConsentGate from "@/components/CookieConsentGate";
+import WebAnalytics from "@/components/WebAnalytics";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 
 export default function RootLayout({
@@ -21,6 +22,7 @@ export default function RootLayout({
         <Providers>
           {children}
           <CookieConsentGate />
+          <WebAnalytics />
           <SpeedInsights />
         </Providers>
       </body>

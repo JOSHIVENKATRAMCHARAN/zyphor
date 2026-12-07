@@ -10,9 +10,9 @@ import { secureRandomString } from "@/lib/secure-random";
 import { validatePasswordStrength } from "@/lib/password-policy";
 import { DEFAULT_WEBRTC_ICE_SERVERS, fetchWebRtcIceConfiguration } from "@/lib/webrtc-ice-client";
 import { withCsrfHeaders } from "@/lib/csrf-client";
+import { UPLOAD_CHUNK_BYTES } from "@/lib/storage/chunking";
 import SiteFooter from "@/components/SiteFooter";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
-import { uploadPresigned } from "@vercel/blob/client";
 
 // Define the available password modes
 type PasswordMode = "auto" | "random" | "memorable" | "custom" | "webrtc";
@@ -425,27 +425,33 @@ export default function Home() {
               mimeType: file.type || "application/octet-stream",
             }),
           });
-          const metadata = await metadataResponse.json() as { success?: boolean; fileId?: string; pathname?: string; error?: string };
-          if (!metadataResponse.ok || !metadata.success || !metadata.fileId || !metadata.pathname) {
+          const metadata = await metadataResponse.json() as { success?: boolean; fileId?: string; error?: string };
+          if (!metadataResponse.ok || !metadata.success || !metadata.fileId) {
             throw new Error(metadata.error || "Unable to prepare a file upload.");
           }
 
           const fileProgressBase = 10 + (80 * uploadedCount) / files.length;
-          const uploadedBlob = await uploadPresigned(metadata.pathname, encryptedData, {
-            access: "private",
-            handleUploadUrl: "/api/upload/blob",
-            clientPayload: JSON.stringify({ linkId, fileId: metadata.fileId }),
-            contentType: "application/octet-stream",
-            multipart: encryptedData.size > 5 * 1024 * 1024,
-            onUploadProgress: ({ percentage }) => {
-              setProgress(fileProgressBase + (80 / files.length) * (percentage / 100));
-            },
-          });
+          const chunkCount = Math.ceil(encryptedData.size / UPLOAD_CHUNK_BYTES);
+          for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex += 1) {
+            const start = chunkIndex * UPLOAD_CHUNK_BYTES;
+            const chunk = encryptedData.slice(start, Math.min(start + UPLOAD_CHUNK_BYTES, encryptedData.size));
+            const chunkResponse = await fetch(
+              `/api/upload/file?fileId=${encodeURIComponent(metadata.fileId)}&chunkIndex=${chunkIndex}`,
+              {
+                method: "PUT",
+                headers: withCsrfHeaders({ "Content-Type": "application/octet-stream" }),
+                body: chunk,
+              },
+            );
+            const chunkResult = await readUploadResponse(chunkResponse);
+            if (!chunkResult.success) throw new Error("Unable to store a file chunk.");
+            setProgress(fileProgressBase + (80 / files.length) * ((chunkIndex + 1) / chunkCount));
+          }
 
           const completeResponse = await fetch("/api/upload/file", {
             method: "PATCH",
             headers: withCsrfHeaders({ "Content-Type": "application/json" }),
-            body: JSON.stringify({ fileId: metadata.fileId, pathname: uploadedBlob.pathname }),
+            body: JSON.stringify({ fileId: metadata.fileId }),
           });
           const completion = await completeResponse.json() as { success?: boolean; error?: string };
           if (!completeResponse.ok || !completion.success) {
